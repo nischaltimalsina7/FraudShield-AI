@@ -2,6 +2,9 @@
 from backend.decision import make_decision
 # Import FastAPI to create our backend application.
 
+from backend.schemas import AnomalyInput
+from backend.anomaly import predict_anomaly
+
 from fastapi import FastAPI
 # Import transaction schema
 from backend.schemas import TransactionInput
@@ -9,6 +12,8 @@ from backend.schemas import TransactionInput
 # Create an application named "app".
 # Uvicorn will look for this variable.
 app = FastAPI(title="FraudShield AI")
+
+from fastapi import HTTPException
 
 
 
@@ -63,3 +68,15 @@ def test_decision(fraud_probability: float):
         "fraud_probability": fraud_probability,
         "decision": make_decision(fraud_probability)
     }
+
+# Analyze transaction anomalies
+@app.post("/predict-anomaly")
+def analyze_anomaly(transaction: AnomalyInput):
+    try:
+        return predict_anomaly(transaction.model_dump())
+
+    except RuntimeError as error:
+        raise HTTPException(
+            status_code=503,
+            detail=str(error)
+        )

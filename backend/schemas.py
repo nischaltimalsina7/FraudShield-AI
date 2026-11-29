@@ -2,6 +2,7 @@
 
 # Import tools for defining and validating data
 from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field
 
 
 # Define the required transaction information
@@ -10,3 +11,17 @@ class TransactionInput(BaseModel):
     merchant_category: str
     transaction_hour: int = Field(ge=0, le=23)
     card_type: str
+
+# Define input features for anomaly detection
+class AnomalyInput(BaseModel):
+    amount: float = Field(allow_inf_nan=False)
+    hour: int = Field(ge=0, le=23)
+    day_of_week: int = Field(ge=0, le=6)
+    is_online: int = Field(ge=0, le=1)
+    has_error: int = Field(ge=0, le=1)
+    credit_limit: float = Field(ge=0, allow_inf_nan=False)
+    credit_score: int = Field(ge=0)
+    amount_to_limit: float = Field(allow_inf_nan=False)
+    is_refund: int = Field(ge=0, le=1)
+    is_foreign: int = Field(ge=0, le=1)
+    card_expired: int = Field(ge=0, le=1)
