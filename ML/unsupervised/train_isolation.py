@@ -1,5 +1,6 @@
 from sklearn.metrics import roc_auc_score, average_precision_score
 from sklearn.metrics import classification_report, confusion_matrix
+from sklearn.metrics import precision_recall_curve
 import pandas as pd
 import numpy as np
 from sklearn.ensemble import IsolationForest
@@ -32,13 +33,20 @@ df = df.sort_values("date")
 # Check numerical values
 assert np.isfinite(df[features].to_numpy()).all()
 
-# Split training and testing data
-split_index = int(len(df) * 0.8)
+# Split data chronologically into training, validation and testing
+train_end = int(len(df) * 0.70)
+val_end = int(len(df) * 0.85)
 
-X_train = df.iloc[:split_index][features]
-X_test = df.iloc[split_index:][features]
+X_train = df.iloc[:train_end][features]
+X_val = df.iloc[train_end:val_end][features]
+X_test = df.iloc[val_end:][features]
+
+# Extract fraud labels for evaluation
+y_val = df.iloc[train_end:val_end]["is_fraud"]
+y_test = df.iloc[val_end:]["is_fraud"]
 
 print("Training shape:", X_train.shape)
+print("Validation shape:", X_val.shape)
 print("Testing shape:", X_test.shape)
 
 # Initialize Isolation Forest
@@ -55,26 +63,29 @@ model.fit(X_train)
 
 print("Model training completed successfully!")
 
-# Predict anomalies in testing data
-predictions = model.predict(X_test)
+# Calculate validation anomaly scores
+val_scores = -model.score_samples(X_val)
 
-# Calculate anomaly scores
+# Calculate precision and recall for different thresholds
+precision, recall, thresholds = precision_recall_curve(
+    y_val, val_scores
+)
+
+# Find the threshold with the highest F1-score
+f1_scores = (
+    2 * precision[:-1] * recall[:-1]
+    / (precision[:-1] + recall[:-1] + 1e-10)
+)
+
+best_index = np.argmax(f1_scores)
+best_threshold = thresholds[best_index]
+
+print("\nBest threshold:", round(best_threshold, 4))
+print("Validation F1-score:", round(f1_scores[best_index], 4))
+
+# Predict using the optimized threshold
 anomaly_scores = -model.score_samples(X_test)
-
-# Count normal and anomalous transactions
-normal_count = np.sum(predictions == 1)
-anomaly_count = np.sum(predictions == -1)
-
-print("\nPrediction Results:")
-print("Normal transactions:", normal_count)
-print("Anomalous transactions:", anomaly_count)
-print("Anomaly percentage:", round(anomaly_count / len(X_test) * 100, 2))
-
-# Extract actual fraud labels
-y_test = df.iloc[split_index:]["is_fraud"]
-
-# Convert anomaly predictions to binary labels
-y_pred = (predictions == -1).astype(int)
+y_pred = (anomaly_scores >= best_threshold).astype(int)
 
 # Evaluate model performance
 print("\nConfusion Matrix:")
@@ -89,10 +100,7 @@ print(classification_report(
     zero_division=0
 ))
 
-# Evaluate anomaly score performance
-roc_auc = roc_auc_score(y_test, anomaly_scores)
-pr_auc = average_precision_score(y_test, anomaly_scores)
-
-print("\nAnomaly Score Evaluation:")
-print("ROC-AUC:", round(roc_auc, 4))
-print("Average Precision:", round(pr_auc, 4))
+print("ROC-AUC:", round(roc_auc_score(y_test, anomaly_scores), 4))
+print("Average Precision:", round(average_precision_score(
+    y_test, anomaly_scores
+), 4))
