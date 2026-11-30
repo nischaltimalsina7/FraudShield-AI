@@ -31,8 +31,8 @@ from sklearn.metrics import (
     roc_curve,
 )
 
-RESULTS_DIR = Path("results")
-PREDICTIONS_DIR = Path("predictions")
+RESULTS_DIR = Path("../results")
+PREDICTIONS_DIR = Path("../predictions")
 
 # Starting thresholds for the decision system (decision.py will tune these)
 VERIFY_AT = 0.30

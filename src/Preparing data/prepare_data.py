@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pandas as pd
 
-DATA_DIR = Path("/Users/saulvilla/FraudShield-AI/Data")
+DATA_DIR = Path("/Data")
 CLEAN_FILE = DATA_DIR / "transactions_clean.parquet"
 SPLIT_DIR = DATA_DIR / "splits"
 
