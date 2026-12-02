@@ -3,9 +3,24 @@ from backend.main import app
 from backend.decision import make_decision
 import backend.anomaly as anomaly
 import pytest
+import math
 
 # Create a test client
 client = TestClient(app)
+
+# Define a normal payment transaction
+normal_transaction = {
+    "amount": 100,
+    "hour": 14,
+    "day_of_week": 0,
+    "is_foreign": 0,
+    "is_refund": 0,
+    "card_expired": 0,
+    "card_type": "Credit",
+    "mcc": 5411,
+    "use_chip": "Chip Transaction"
+}
+
 
 # Test home endpoint
 def test_home():
@@ -13,133 +28,261 @@ def test_home():
     assert response.status_code == 200
     assert response.json()["status"] == "running"
 
+
 # Test health endpoint
 def test_health():
     response = client.get("/health")
     assert response.status_code == 200
 
-# Test low-risk transactions
+
+# Test transaction decision logic
 def test_approve():
     assert make_decision(0.15) == "APPROVE"
 
-# Test medium-risk transactions
+
 def test_verify():
     assert make_decision(0.65) == "VERIFY"
 
-# Test high-risk transactions
+
 def test_deny():
     assert make_decision(0.95) == "DENY"
 
-# Test the approval boundary
+
+# Test decision boundaries
 def test_approve_boundary():
     assert make_decision(0.39) == "APPROVE"
 
-# Test the verification boundary
+
 def test_verify_boundary():
     assert make_decision(0.40) == "VERIFY"
 
-# Test the upper verification boundary
+
 def test_upper_verify_boundary():
     assert make_decision(0.79) == "VERIFY"
 
-# Test the denial boundary
+
 def test_deny_boundary():
     assert make_decision(0.80) == "DENY"
 
-# Define a normal transaction
-normal_transaction = {
-    "amount": 100,
-    "hour": 14,
-    "day_of_week": 2,
-    "is_online": 0,
-    "has_error": 0,
-    "credit_limit": 5000,
-    "credit_score": 720,
-    "amount_to_limit": 0.02,
-    "is_refund": 0,
-    "is_foreign": 0,
-    "card_expired": 0
-}
 
+# Test normal transaction prediction
 @pytest.mark.skipif(
     anomaly.model is None,
     reason="Trained Isolation Forest model is unavailable"
 )
-
-# Test normal transaction prediction
 def test_normal_transaction():
+
     response = client.post(
-        "/predict-anomaly", json=normal_transaction
+        "/predict-anomaly",
+        json=normal_transaction
     )
+
     assert response.status_code == 200
     assert response.json()["is_anomaly"] is False
 
+
+# Test suspicious credit, debit and prepaid transactions
 @pytest.mark.skipif(
     anomaly.model is None,
     reason="Trained Isolation Forest model is unavailable"
 )
+@pytest.mark.parametrize(
+    "card_type",
+    ["Credit", "Debit", "Debit (Prepaid)"]
+)
+def test_anomalous_transaction(card_type):
 
-# Test unusual transaction prediction
-def test_anomalous_transaction():
     transaction = normal_transaction.copy()
+
     transaction.update({
-        "amount": 9500,
+        "amount": 4500,
         "hour": 3,
         "day_of_week": 6,
-        "is_online": 1,
-        "has_error": 1,
-        "credit_limit": 10000,
-        "credit_score": 420,
-        "amount_to_limit": 0.95,
         "is_foreign": 1,
-        "card_expired": 1
+        "card_type": card_type,
+        "mcc": 5311,
+        "use_chip": "Online Transaction"
     })
 
     response = client.post(
-        "/predict-anomaly", json=transaction
+        "/predict-anomaly",
+        json=transaction
     )
+
     assert response.status_code == 200
     assert response.json()["is_anomaly"] is True
 
-# Test invalid transaction hour
-def test_invalid_hour():
-    transaction = normal_transaction.copy()
-    transaction["hour"] = 25
+
+# Test prediction response and threshold consistency
+@pytest.mark.skipif(
+    anomaly.model is None,
+    reason="Trained Isolation Forest model is unavailable"
+)
+def test_prediction_response():
 
     response = client.post(
-        "/predict-anomaly", json=transaction
+        "/predict-anomaly",
+        json=normal_transaction
     )
-    assert response.status_code == 422
 
-# Test invalid credit limit
-def test_invalid_credit_limit():
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert isinstance(result["anomaly_score"], (int, float))
+    assert math.isfinite(result["anomaly_score"])
+    assert isinstance(result["is_anomaly"], bool)
+
+    assert result["is_anomaly"] == (
+        result["anomaly_score"] >= anomaly.threshold
+    )
+
+
+# Test invalid transaction hours
+@pytest.mark.parametrize("hour", [-1, 24, 25])
+def test_invalid_hour(hour):
+
     transaction = normal_transaction.copy()
-    transaction["credit_limit"] = -5000
+    transaction["hour"] = hour
 
     response = client.post(
-        "/predict-anomaly", json=transaction
+        "/predict-anomaly",
+        json=transaction
     )
+
     assert response.status_code == 422
 
-# Test missing required feature
-def test_missing_feature():
+
+# Test invalid day of week
+@pytest.mark.parametrize("day", [-1, 7])
+def test_invalid_day(day):
+
     transaction = normal_transaction.copy()
-    del transaction["amount"]
+    transaction["day_of_week"] = day
 
     response = client.post(
-        "/predict-anomaly", json=transaction
+        "/predict-anomaly",
+        json=transaction
     )
+
     assert response.status_code == 422
 
-    # Test prediction when the model is unavailable
+
+# Test invalid card type
+def test_invalid_card_type():
+
+    transaction = normal_transaction.copy()
+    transaction["card_type"] = "Unknown Card"
+
+    response = client.post(
+        "/predict-anomaly",
+        json=transaction
+    )
+
+    assert response.status_code == 422
+
+
+# Test invalid transaction method
+def test_invalid_transaction_method():
+
+    transaction = normal_transaction.copy()
+    transaction["use_chip"] = "Invalid Method"
+
+    response = client.post(
+        "/predict-anomaly",
+        json=transaction
+    )
+
+    assert response.status_code == 422
+
+
+# Test invalid merchant category codes
+@pytest.mark.parametrize("mcc", [-1, 10000])
+def test_invalid_mcc(mcc):
+
+    transaction = normal_transaction.copy()
+    transaction["mcc"] = mcc
+
+    response = client.post(
+        "/predict-anomaly",
+        json=transaction
+    )
+
+    assert response.status_code == 422
+
+
+# Test invalid binary feature values
+@pytest.mark.parametrize(
+    "feature",
+    ["is_foreign", "is_refund", "card_expired"]
+)
+def test_invalid_binary_feature(feature):
+
+    transaction = normal_transaction.copy()
+    transaction[feature] = 2
+
+    response = client.post(
+        "/predict-anomaly",
+        json=transaction
+    )
+
+    assert response.status_code == 422
+
+
+# Test missing required features
+@pytest.mark.parametrize(
+    "feature",
+    list(normal_transaction.keys())
+)
+def test_missing_feature(feature):
+
+    transaction = normal_transaction.copy()
+    del transaction[feature]
+
+    response = client.post(
+        "/predict-anomaly",
+        json=transaction
+    )
+
+    assert response.status_code == 422
+
+
+# Test refund transaction support
+@pytest.mark.skipif(
+    anomaly.model is None,
+    reason="Trained Isolation Forest model is unavailable"
+)
+def test_refund_transaction():
+
+    transaction = normal_transaction.copy()
+
+    transaction.update({
+        "amount": -75,
+        "is_refund": 1
+    })
+
+    response = client.post(
+        "/predict-anomaly",
+        json=transaction
+    )
+
+    assert response.status_code == 200
+    assert "anomaly_score" in response.json()
+    assert "is_anomaly" in response.json()
+
+
+# Test prediction when the model is unavailable
 def test_missing_model(monkeypatch):
+
     monkeypatch.setattr(anomaly, "model", None)
 
     response = client.post(
-        "/predict-anomaly", json=normal_transaction
+        "/predict-anomaly",
+        json=normal_transaction
     )
 
     assert response.status_code == 503
+
     assert response.json()["detail"] == (
         "Isolation Forest model is unavailable"
     )
