@@ -77,3 +77,488 @@ train_fraud_labels.json, mcc_codes.json
 │  predictions/*.parquet            (per-transaction probabilities)
 ▼
 decision.py → 03_model_comparison.ipynb → simulate.py   (coming next)
+
+When adding min_frequency to the model it was less accurate. Grouping rare categories made it harder to catch fraud. 
+
+Key:
+        ROC-AUC: How well does the model rank fraud above normal transactions. 0.5 < x < 1.0
+        PR-AUC: How well does the model find fraud without false alarms across all thresholds. Above Fraud Rate 
+        Threshold: Cut off that determines if a transaction is fruad or not 0.5, 0.0 -> 1.0 
+        Precision: of everything flagged, how much was really fraud 0.7 < x < 1.0
+        F1:Score that balances recall and precision in one value. only gets high when both values get high. 0.7 < x < 1.0
+        Recall:Of all real fraud, how much did we catch 0.7 < x < 1.0
+        C: How closely the model fit the data Highest Pr value
+        Class_Weight: Exaggerates missed fraud cases over flagged normal transactions. (0: 1, 1: 50) " one missed fraud is worth 50 missed normal transactions"
+        
+        I want to…	Change this	File
+        
+        Catch more fraud (recall ↑)	Raise class_weight, lower threshold, lower VERIFY_AT	train_logistic.py, evaluate.py
+        
+        Bother fewer real customers (precision ↑)	Lower class_weight, raise threshold, raise VERIFY_AT / DENY_AT	train_logistic.py, evaluate.py
+        
+        Make the model better overall (PR-AUC ↑)	Add behavior features, try C values, try min_frequency	clean_data.py, train_logistic.py
+        
+        Fix overfitting (val much worse than train)	Lower C, use min_frequency	train_logistic.py
+        
+        Make experiments faster	MAX_TRAIN_ROWS = 500_000	train_logistic.py
+        
+        Keep results from overwriting	Change MODEL_NAME	train_logistic.py
+
+
+                
+                Log:
+                Values: 
+                        Threshold: 0.5
+                        C = (0.01, 0.1, 1.0)
+                        Class_weight: Not made yet
+                        min_frequency: not made yet
+                11/30/2026
+Loading splits...
+train: 2,000,000 rows, 2,871 fraud
+Training and tuning...
+C=0.01   validation PR-AUC = 0.1838
+C=0.1    validation PR-AUC = 0.4488
+C=1.0    validation PR-AUC = 0.5604
+Best C = 1.0
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9856   PR-AUC: 0.5604
+At threshold 0.5:  precision 0.021   recall 0.955   F1 0.041
+caught fraud (TP): 1,555    missed fraud (FN): 74
+false alarms (FP): 72,553    correct normal (TN): 860,417
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     791,336 transactions        68 fraud      791,268 real customers
+verify      107,319 transactions        20 fraud      107,299 real customers
+deny         35,944 transactions     1,541 fraud       34,403 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9843   PR-AUC: 0.6157
+At threshold 0.5:  precision 0.019   recall 0.949   F1 0.037
+caught fraud (TP): 1,291    missed fraud (FN): 69
+false alarms (FP): 67,504    correct normal (TN): 708,475
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     648,949 transactions        65 fraud      648,884 real customers
+verify       95,266 transactions        10 fraud       95,256 real customers
+deny         33,124 transactions     1,285 fraud       31,839 real customers
+
+
+
+
+Loading splits...
+train: 2,000,000 rows, 2,871 fraud
+Training and tuning...
+C=1.0    validation PR-AUC = 0.5604
+C=10.0   validation PR-AUC = 0.5758
+C=100.0  validation PR-AUC = 0.6132
+Best C = 100.0
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9859   PR-AUC: 0.6132
+At threshold 0.5:  precision 0.021   recall 0.955   F1 0.041
+caught fraud (TP): 1,555    missed fraud (FN): 74
+false alarms (FP): 72,966    correct normal (TN): 860,004
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     791,904 transactions        68 fraud      791,836 real customers
+verify      106,341 transactions        18 fraud      106,323 real customers
+deny         36,354 transactions     1,543 fraud       34,811 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9847   PR-AUC: 0.6730
+At threshold 0.5:  precision 0.019   recall 0.949   F1 0.037
+caught fraud (TP): 1,291    missed fraud (FN): 69
+false alarms (FP): 67,705    correct normal (TN): 708,274
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     649,338 transactions        65 fraud      649,273 real customers
+verify       94,464 transactions        10 fraud       94,454 real customers
+deny         33,537 transactions     1,285 fraud       32,252 real customers
+
+
+        **12/01/2026 C = (100.0, 1000.0, 10000.0)**
+train: 2,000,000 rows, 2,871 fraud
+Training and tuning...
+C=100.0  validation PR-AUC = 0.6132
+C=1000.0 validation PR-AUC = 0.6039
+C=10000.0 validation PR-AUC = 0.6071
+Best C = 100.0
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9859   PR-AUC: 0.6132
+At threshold 0.5:  precision 0.021   recall 0.955   F1 0.041
+caught fraud (TP): 1,555    missed fraud (FN): 74
+false alarms (FP): 72,966    correct normal (TN): 860,004
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     791,904 transactions        68 fraud      791,836 real customers
+verify      106,341 transactions        18 fraud      106,323 real customers
+deny         36,354 transactions     1,543 fraud       34,811 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9847   PR-AUC: 0.6730
+At threshold 0.5:  precision 0.019   recall 0.949   F1 0.037
+caught fraud (TP): 1,291    missed fraud (FN): 69
+false alarms (FP): 67,705    correct normal (TN): 708,274
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     649,338 transactions        65 fraud      649,273 real customers
+verify       94,464 transactions        10 fraud       94,454 real customers
+deny         33,537 transactions     1,285 fraud       32,252 real customers
+
+        **12/01/2026 C = (50.0, 100.0, 250.0)**
+Loading splits...
+train: 2,000,000 rows, 2,871 fraud
+Training and tuning...
+C=50.0   validation PR-AUC = 0.5904
+C=100.0  validation PR-AUC = 0.6132
+C=250.0  validation PR-AUC = 0.6262
+Best C = 250.0
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9837   PR-AUC: 0.6262
+At threshold 0.5:  precision 0.021   recall 0.954   F1 0.041
+caught fraud (TP): 1,554    missed fraud (FN): 75
+false alarms (FP): 71,857    correct normal (TN): 861,113
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     812,599 transactions        70 fraud      812,529 real customers
+verify       91,666 transactions        19 fraud       91,647 real customers
+deny         30,334 transactions     1,540 fraud       28,794 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9821   PR-AUC: 0.6858
+At threshold 0.5:  precision 0.019   recall 0.947   F1 0.037
+caught fraud (TP): 1,288    missed fraud (FN): 72
+false alarms (FP): 66,802    correct normal (TN): 709,177
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     667,185 transactions        69 fraud      667,116 real customers
+verify       82,833 transactions         9 fraud       82,824 real customers
+deny         27,321 transactions     1,282 fraud       26,039 real customers
+
+        **Added min_frequency to logistic_train.py** 
+
+        min_frequency set to 1000
+        C = (0.01, 0.1, 1.0)
+
+train: 1,000,000 rows, 1,392 fraud
+normal : fraud = 717 : 1   → 'balanced' makes fraud count ~717x
+Training and tuning...
+C=0.01   class_weight={0: 1, 1: 10}    validation PR-AUC = 0.0528
+C=0.01   class_weight={0: 1, 1: 50}    validation PR-AUC = 0.0582
+C=0.01   class_weight=balanced         validation PR-AUC = 0.0689
+C=0.1    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.0535
+C=0.1    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.0563
+C=0.1    class_weight=balanced         validation PR-AUC = 0.0704
+C=1.0    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.0520
+C=1.0    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.0551
+C=1.0    class_weight=balanced         validation PR-AUC = 0.0711
+Best C = 1.0, class_weight = balanced
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9536   PR-AUC: 0.0711
+At threshold 0.5:  precision 0.018   recall 0.898   F1 0.034
+caught fraud (TP): 1,463    missed fraud (FN): 166
+false alarms (FP): 81,796    correct normal (TN): 851,174
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     805,413 transactions       122 fraud      805,291 real customers
+verify       94,806 transactions        89 fraud       94,717 real customers
+deny         34,380 transactions     1,418 fraud       32,962 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9493   PR-AUC: 0.0730
+At threshold 0.5:  precision 0.016   recall 0.900   F1 0.032
+caught fraud (TP): 1,224    missed fraud (FN): 136
+false alarms (FP): 73,198    correct normal (TN): 702,781
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     663,197 transactions        96 fraud      663,101 real customers
+verify       83,365 transactions        76 fraud       83,289 real customers
+deny         30,777 transactions     1,188 fraud       29,589 real customers
+
+
+        **run at 500,000 max rows
+        min_frequency set to 10
+        C = (0.01, 0.1, 1.0)**
+
+train: 500,000 rows, 690 fraud
+normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
+Training and tuning...
+C=0.01   class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1175
+C=0.01   class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1455
+C=0.01   class_weight=balanced         validation PR-AUC = 0.0682
+C=0.1    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.3232
+C=0.1    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.2948
+C=0.1    class_weight=balanced         validation PR-AUC = 0.1371
+C=1.0    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.4474
+C=1.0    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.3777
+C=1.0    class_weight=balanced         validation PR-AUC = 0.1825
+Best C = 1.0, class_weight = {0: 1, 1: 10}
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9863   PR-AUC: 0.4474
+At threshold 0.5:  precision 0.617   recall 0.521   F1 0.565
+caught fraud (TP): 848    missed fraud (FN): 781
+false alarms (FP): 527    correct normal (TN): 932,443
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     932,559 transactions       706 fraud      931,853 real customers
+verify        1,284 transactions       372 fraud          912 real customers
+deny            756 transactions       551 fraud          205 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9871   PR-AUC: 0.4659
+At threshold 0.5:  precision 0.643   recall 0.537   F1 0.585
+caught fraud (TP): 730    missed fraud (FN): 630
+false alarms (FP): 406    correct normal (TN): 775,573
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     775,623 transactions       554 fraud      775,069 real customers
+verify        1,114 transactions       353 fraud          761 real customers
+deny            602 transactions       453 fraud          149 real customers
+
+                **run at 500,000 max rows
+                min_frequency set to 100
+                C = (0.01, 0.1, 1.0)**
+
+train: 500,000 rows, 690 fraud
+normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
+Training and tuning...
+C=0.01   class_weight={0: 1, 1: 10}    validation PR-AUC = 0.0796
+C=0.01   class_weight={0: 1, 1: 50}    validation PR-AUC = 0.0976
+C=0.01   class_weight=balanced         validation PR-AUC = 0.0832
+C=0.1    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1151
+C=0.1    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1112
+C=0.1    class_weight=balanced         validation PR-AUC = 0.0953
+C=1.0    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1383
+C=1.0    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1066
+C=1.0    class_weight=balanced         validation PR-AUC = 0.0988
+Best C = 1.0, class_weight = {0: 1, 1: 10}
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9401   PR-AUC: 0.1383
+At threshold 0.5:  precision 0.318   recall 0.195   F1 0.242
+caught fraud (TP): 318    missed fraud (FN): 1,311
+false alarms (FP): 683    correct normal (TN): 932,287
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     932,865 transactions     1,202 fraud      931,663 real customers
+verify        1,314 transactions       299 fraud        1,015 real customers
+deny            420 transactions       128 fraud          292 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9407   PR-AUC: 0.1192
+At threshold 0.5:  precision 0.299   recall 0.163   F1 0.211
+caught fraud (TP): 221    missed fraud (FN): 1,139
+false alarms (FP): 517    correct normal (TN): 775,462
+Decision buckets (verify >= 0.35, deny >= 0.75):
+approve     775,983 transactions     1,030 fraud      774,953 real customers
+verify        1,086 transactions       267 fraud          819 real customers
+deny            270 transactions        63 fraud          207 real customers
+
+                        **run at 500,000 max rows
+                        min_frequency set to 100
+                        C = (0.01, 0.1, 1.0)
+                        VERIFY_AT = 0.25
+                        DENY_AT = 0.65**
+
+train: 500,000 rows, 690 fraud
+normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
+Training and tuning...
+C=0.01   class_weight={0: 1, 1: 10}    validation PR-AUC = 0.0796
+C=0.01   class_weight={0: 1, 1: 50}    validation PR-AUC = 0.0976
+C=0.01   class_weight=balanced         validation PR-AUC = 0.0832
+C=0.1    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1151
+C=0.1    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1112
+C=0.1    class_weight=balanced         validation PR-AUC = 0.0953
+C=1.0    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1383
+C=1.0    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1066
+C=1.0    class_weight=balanced         validation PR-AUC = 0.0988
+Best C = 1.0, class_weight = {0: 1, 1: 10}
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9401   PR-AUC: 0.1383
+At threshold 0.5:  precision 0.318   recall 0.195   F1 0.242
+caught fraud (TP): 318    missed fraud (FN): 1,311
+false alarms (FP): 683    correct normal (TN): 932,287
+Decision buckets (verify >= 0.25, deny >= 0.65):
+approve     931,600 transactions     1,064 fraud      930,536 real customers
+verify        2,354 transactions       378 fraud        1,976 real customers
+deny            645 transactions       187 fraud          458 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9407   PR-AUC: 0.1192
+At threshold 0.5:  precision 0.299   recall 0.163   F1 0.211
+caught fraud (TP): 221    missed fraud (FN): 1,139
+false alarms (FP): 517    correct normal (TN): 775,462
+Decision buckets (verify >= 0.25, deny >= 0.65):
+approve     774,903 transactions       918 fraud      773,985 real customers
+verify        1,979 transactions       334 fraud        1,645 real customers
+deny            457 transactions       108 fraud          349 real customers
+
+
+                **run at 500,000 max rows
+                min_frequency set to 100
+                C = (1.0, 10.0, 100.0)
+                VERIFY_AT = 0.25
+                DENY_AT = 0.65**
+
+train: 500,000 rows, 690 fraud
+normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
+Training and tuning...
+C=1.0    class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1383
+C=1.0    class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1066
+C=1.0    class_weight=balanced         validation PR-AUC = 0.0988
+C=10.0   class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1408
+C=10.0   class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1037
+C=10.0   class_weight=balanced         validation PR-AUC = 0.0994
+C=100.0  class_weight={0: 1, 1: 10}    validation PR-AUC = 0.1382
+C=100.0  class_weight={0: 1, 1: 50}    validation PR-AUC = 0.1067
+C=100.0  class_weight=balanced         validation PR-AUC = 0.0999
+Best C = 10.0, class_weight = {0: 1, 1: 10}
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9237   PR-AUC: 0.1408
+At threshold 0.5:  precision 0.321   recall 0.190   F1 0.239
+caught fraud (TP): 310    missed fraud (FN): 1,319
+false alarms (FP): 655    correct normal (TN): 932,315
+Decision buckets (verify >= 0.25, deny >= 0.65):
+approve     931,668 transactions     1,080 fraud      930,588 real customers
+verify        2,300 transactions       359 fraud        1,941 real customers
+deny            631 transactions       190 fraud          441 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9254   PR-AUC: 0.1199
+At threshold 0.5:  precision 0.300   recall 0.157   F1 0.206
+caught fraud (TP): 214    missed fraud (FN): 1,146
+false alarms (FP): 499    correct normal (TN): 775,480
+Decision buckets (verify >= 0.25, deny >= 0.65):
+approve     775,031 transactions       933 fraud      774,098 real customers
+verify        1,857 transactions       307 fraud        1,550 real customers
+deny            451 transactions       120 fraud          331 real customers
+                                
+                                **run at 2,000,000 max rows
+                                min_frequency set to  None
+                                C = (250.0)
+                                VERIFY_AT = 0.25
+                                DENY_AT = 0.65**
+
+train: 2,000,000 rows, 2,871 fraud
+normal : fraud = 696 : 1   → 'balanced' makes fraud count ~696x
+Training and tuning...
+C=250.0  class_weight={0: 1, 1: 10}    validation PR-AUC = 0.5220
+C=250.0  class_weight={0: 1, 1: 50}    validation PR-AUC = 0.5860
+C=250.0  class_weight=balanced         validation PR-AUC = 0.6262
+Best C = 250.0, class_weight = balanced
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9837   PR-AUC: 0.6262
+At threshold 0.5:  precision 0.021   recall 0.954   F1 0.041
+caught fraud (TP): 1,554    missed fraud (FN): 75
+false alarms (FP): 71,857    correct normal (TN): 861,113
+Decision buckets (verify >= 0.25, deny >= 0.65):
+approve     769,546 transactions        67 fraud      769,479 real customers
+verify      122,395 transactions        19 fraud      122,376 real customers
+deny         42,658 transactions     1,543 fraud       41,115 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9821   PR-AUC: 0.6858
+At threshold 0.5:  precision 0.019   recall 0.947   F1 0.037
+caught fraud (TP): 1,288    missed fraud (FN): 72
+false alarms (FP): 66,802    correct normal (TN): 709,177
+Decision buckets (verify >= 0.25, deny >= 0.65):
+approve     630,772 transactions        65 fraud      630,707 real customers
+verify      107,174 transactions        11 fraud      107,163 real customers
+deny         39,393 transactions     1,284 fraud       38,109 real customers
+
+                **run at 2,000,000 max rows
+                min_frequency set to  None
+                C = (250.0)
+                VERIFY_AT = 0.30
+                DENY_AT = 0.70**
+
+train: 2,000,000 rows, 2,871 fraud
+normal : fraud = 696 : 1   → 'balanced' makes fraud count ~696x
+Training and tuning...
+C=250.0  class_weight={0: 1, 1: 10}    validation PR-AUC = 0.5220
+C=250.0  class_weight={0: 1, 1: 50}    validation PR-AUC = 0.5860
+C=250.0  class_weight=balanced         validation PR-AUC = 0.6262
+Best C = 250.0, class_weight = balanced
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9837   PR-AUC: 0.6262
+At threshold 0.5:  precision 0.021   recall 0.954   F1 0.041
+caught fraud (TP): 1,554    missed fraud (FN): 75
+false alarms (FP): 71,857    correct normal (TN): 861,113
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     792,220 transactions        69 fraud      792,151 real customers
+verify      106,719 transactions        19 fraud      106,700 real customers
+deny         35,660 transactions     1,541 fraud       34,119 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9821   PR-AUC: 0.6858
+At threshold 0.5:  precision 0.019   recall 0.947   F1 0.037
+caught fraud (TP): 1,288    missed fraud (FN): 72
+false alarms (FP): 66,802    correct normal (TN): 709,177
+Decision buckets (verify >= 0.3, deny >= 0.7):
+approve     649,934 transactions        68 fraud      649,866 real customers
+verify       94,632 transactions        10 fraud       94,622 real customers
+deny         32,773 transactions     1,282 fraud       31,491 real customers
+
+                What each feature tells the model
+                Feature	Fraud pattern it catches
+                seconds_since_last_txn	Stolen cards are often used rapidly, many times in a row
+                card_txn_count_so_far	New cards behave differently from long-used ones
+                amount_minus_card_avg	"This is way more than this person usually spends"
+                amount_above_card_max	Largest purchase this card has ever made
+                new_merchant_for_card / new_mcc_for_card	Never shopped here, or at this type of store, before
+                new_state_for_card	First in-person purchase in this state
+                txns_last_1h / txns_last_24h	Bursts of activity
+                amount_last_24h	Draining the card quickly
+                errors_last_24h	Bad PINs or bad CVVs just before a purchase, i.e. someone guessing
+                online_x_amount, night_x_online	Combinations Logistic Regression can't work out alone
+                 A leak to know about: away_from_usual_state works out each client's usual state from all of their transactions,    │graphify-out/.graphify_labels.json (untracked) including later ones and ones in val/test. That's a small leak of future data. To fix it, compute the usual state from train rows only, or from the card's past rows like your new features do.
+
+
+train: 2,000,000 rows, 2,853 fraud
+normal : fraud = 700 : 1   → 'balanced' makes fraud count ~700x
+Training and tuning...
+C=250.0  class_weight=balanced         validation PR-AUC = 0.7249
+Best C = 250.0, class_weight = balanced
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9973   PR-AUC: 0.7249
+At threshold 0.5:  precision 0.036   recall 0.990   F1 0.069
+caught fraud (TP): 1,612    missed fraud (FN): 17
+false alarms (FP): 43,711    correct normal (TN): 889,259
+Decision buckets (verify >= 0.98, deny >= 0.9999):
+approve     929,262 transactions       167 fraud      929,095 real customers
+verify        4,128 transactions       507 fraud        3,621 real customers
+deny          1,209 transactions       955 fraud          254 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9975   PR-AUC: 0.7589
+At threshold 0.5:  precision 0.032   recall 0.990   F1 0.062
+caught fraud (TP): 1,347    missed fraud (FN): 13
+false alarms (FP): 40,523    correct normal (TN): 735,456
+Decision buckets (verify >= 0.98, deny >= 0.9999):
+approve     772,561 transactions       101 fraud      772,460 real customers
+verify        3,685 transactions       420 fraud        3,265 real customers
+deny          1,093 transactions       839 fraud          254 real customers
+
+
+

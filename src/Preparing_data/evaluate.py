@@ -3,7 +3,7 @@ FraudShield AI - Shared Evaluation
 
 Every model file calls evaluate() so all models are scored the SAME way.
 
-    from evaluate import evaluate
+    from Preparing_data.evaluate import evaluate
     evaluate("logistic", "test", y_test, test_probs, meta_test)
 
 Saves:
@@ -31,12 +31,12 @@ from sklearn.metrics import (
     roc_curve,
 )
 
-RESULTS_DIR = Path("../results")
-PREDICTIONS_DIR = Path("../predictions")
+RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
+PREDICTIONS_DIR = Path(__file__).resolve().parents[1] / "predictions"
 
 # Starting thresholds for the decision system (decision.py will tune these)
-VERIFY_AT = 0.30
-DENY_AT = 0.70
+VERIFY_AT = 0.98
+DENY_AT = 0.9999
 
 
 def evaluate(model_name, split, y_true, y_prob, meta=None, threshold=0.5):

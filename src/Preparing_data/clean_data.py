@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "Data"
+DATA_DIR = Path(__file__).resolve().parents[2] / "Data"
 OUTPUT_FILE = DATA_DIR / "transactions_clean.parquet"
 SAMPLE_FILE = DATA_DIR / "transactions_clean_sample.parquet"
 
@@ -100,7 +100,7 @@ def handle_missing(df):
 def add_features(df):
     # Time
     df["hour"] = df["date"].dt.hour.astype("int8")
-    df["day_of_week"] = df["date"].dt.dayofweek.astype("int8")
+    df["day_of_week"] = df["date"].dt.day_of_week.astype("int8")
     df["month"] = df["date"].dt.month.astype("int8")
 
     # Card / account
@@ -126,6 +126,46 @@ def add_features(df):
     df["away_from_usual_state"] = (
         (df["is_online"] == 0) & (df["merchant_state"] != df["client_id"].map(usual_state))
     ).astype("int8")
+
+    # --- Behavior features: compare each transaction to this card's PAST ---
+    df = df.sort_values(["card_id", "date"]).reset_index(drop=True)
+    g = df.groupby("card_id")
+
+    # Time since this card was last used (-1 = first use)
+    df["seconds_since_last_txn"] = g["date"].diff().dt.total_seconds().fillna(-1).astype("float32")
+
+    # How many times the card was used before this transaction
+    prev_count = g.cumcount()
+    df["card_txn_count_so_far"] = prev_count.astype("int32")
+
+    # Amount compared to this card's past average / past maximum
+    prev_avg = (g["amount"].cumsum() - df["amount"]) / prev_count.replace(0, np.nan)
+    df["amount_minus_card_avg"] = (df["amount"] - prev_avg).fillna(0).astype("float32")
+    prev_max = g["amount"].cummax().groupby(df["card_id"]).shift()
+    df["amount_above_card_max"] = (df["amount"] > prev_max).astype("int8")
+
+    # First time this card is used at this merchant / merchant type / state
+    df["new_merchant_for_card"] = (df.groupby(["card_id", "merchant_id"]).cumcount() == 0).astype("int8")
+    df["new_mcc_for_card"] = (df.groupby(["card_id", "mcc"]).cumcount() == 0).astype("int8")
+    df["new_state_for_card"] = (
+            (df.groupby(["card_id", "merchant_state"]).cumcount() == 0) & (df["is_online"] == 0)
+    ).astype("int8")
+
+    # Activity on this card in the previous 1 hour / 24 hours (not counting this transaction)
+    rolled = df.set_index("date").groupby("card_id")
+    df["txns_last_1h"] = (rolled["amount"].rolling("1h").count().to_numpy() - 1).astype("int16")
+    df["txns_last_24h"] = (rolled["amount"].rolling("24h").count().to_numpy() - 1).astype("int16")
+    df["amount_last_24h"] = (
+            rolled["amount"].rolling("24h").sum().to_numpy() - df["amount"].to_numpy()
+    ).astype("float32")
+    df["errors_last_24h"] = (
+            rolled["has_error"].rolling("24h").sum().to_numpy() - df["has_error"].to_numpy()
+    ).astype("int16")
+
+    # Simple combinations (helps Logistic Regression; LightGBM finds these on its own)
+    df["is_night"] = df["hour"].between(0, 5).astype("int8")
+    df["online_x_amount"] = (df["is_online"] * df["amount"]).astype("float32")
+    df["night_x_online"] = (df["is_night"] * df["is_online"]).astype("int8")
     return df
 
 
