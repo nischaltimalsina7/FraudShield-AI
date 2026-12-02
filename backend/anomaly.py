@@ -6,7 +6,7 @@ from pathlib import Path
 model_path = (
     Path(__file__).resolve().parent.parent
     / "models"
-    / "isolation_forest.joblib"
+    / "isolation_forest_aligned.joblib"
 )
 
 # Load model if available
