@@ -23,7 +23,8 @@ from pathlib import Path
 
 import pandas as pd
 
-DATA_DIR = Path("/Users/saulvilla/FraudShield-AI/Data")
+# Locate the dataset relative to the project folder
+DATA_DIR = Path(__file__).resolve().parent / "data"
 CLEAN_FILE = DATA_DIR / "transactions_clean.parquet"
 SPLIT_DIR = DATA_DIR / "splits"
 
