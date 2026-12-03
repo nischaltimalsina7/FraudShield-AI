@@ -223,8 +223,11 @@ __marimo__/
 .streamlit/secrets.toml
 
 NoteBook
-README.md
+src/README.md
 Data
 .idea
 predictions/
 models/
+graphify-out
+models
+predictions

@@ -35,8 +35,8 @@ RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 PREDICTIONS_DIR = Path(__file__).resolve().parents[1] / "predictions"
 
 # Starting thresholds for the decision system (decision.py will tune these)
-VERIFY_AT = 0.98
-DENY_AT = 0.9999
+VERIFY_AT = 0.02
+DENY_AT = 0.5
 
 
 def evaluate(model_name, split, y_true, y_prob, meta=None, threshold=0.5):

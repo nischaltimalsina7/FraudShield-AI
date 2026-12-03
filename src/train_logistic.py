@@ -21,8 +21,8 @@ from sklearn.metrics import average_precision_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from Preparing_data.evaluate import evaluate
-from Preparing_data.prepare_data import load_split
+from Prepare_data.evaluate import evaluate
+from Prepare_data.prepare_data import load_split
 from itertools import product
 
 
@@ -30,7 +30,7 @@ MODEL_NAME = "logistic"
 MODEL_DIR = Path(__file__).resolve().parent / "models"
 
 # Set to a number (e.g. 2_000_000) to train on a random subset if memory runs out
-MAX_TRAIN_ROWS = 2000000
+MAX_TRAIN_ROWS = None
 
 # Settings to try. C controls how simple the model is (smaller = simpler).
 C_VALUES = [250.0]
