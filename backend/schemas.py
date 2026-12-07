@@ -2,7 +2,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-# Define the required transaction information
+# Original transaction input
 class TransactionInput(BaseModel):
 
     amount: float = Field(ge=0)
@@ -11,7 +11,7 @@ class TransactionInput(BaseModel):
     card_type: str
 
 
-# Define payment card anomaly detection inputs
+# Input features for unsupervised models
 class AnomalyInput(BaseModel):
 
     amount: float = Field(allow_inf_nan=False)
@@ -37,7 +37,7 @@ class AnomalyInput(BaseModel):
     ]
 
 
-# Supported unsupervised detection strategies
+# Supported anomaly detection strategies
 DetectionStrategy = Literal[
     "isolation_forest",
     "minibatch_kmeans",
@@ -46,7 +46,35 @@ DetectionStrategy = Literal[
 ]
 
 
-# Define combined anomaly detection inputs
+# Input for combined anomaly detection
 class EnsembleInput(AnomalyInput):
 
     strategy: DetectionStrategy = "isolation_forest"
+
+
+# Additional features for supervised and hybrid models
+class HybridInput(AnomalyInput):
+
+    month: int = Field(ge=1, le=12)
+    has_chip: int = Field(ge=0, le=1)
+
+    current_age: float = Field(
+        ge=0, allow_inf_nan=False
+    )
+
+    yearly_income: float = Field(
+        allow_inf_nan=False
+    )
+
+    total_debt: float = Field(
+        allow_inf_nan=False
+    )
+
+    credit_score: float = Field(
+        allow_inf_nan=False
+    )
+
+    num_credit_cards: int = Field(ge=0)
+
+    merchant_state: str = Field(min_length=1)
+    card_brand: str = Field(min_length=1)
