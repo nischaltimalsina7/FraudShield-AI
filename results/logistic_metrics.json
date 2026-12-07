@@ -1,0 +1,38 @@
+{
+    "model": "logistic",
+    "training_sample": 500000,
+    "validation": {
+        "transactions": 934599,
+        "fraud_cases": 1629,
+        "threshold": 0.9922546148300171,
+        "accuracy": 0.9960656923450593,
+        "precision": 0.28719866999168747,
+        "recall": 0.8483732351135667,
+        "f1_score": 0.4291259121254464,
+        "roc_auc": 0.9963801785953073,
+        "average_precision": 0.3639588832559134,
+        "confusion_matrix": {
+            "true_negative": 929540,
+            "false_positive": 3430,
+            "false_negative": 247,
+            "true_positive": 1382
+        }
+    },
+    "test": {
+        "transactions": 777339,
+        "fraud_cases": 1360,
+        "threshold": 0.9922546148300171,
+        "accuracy": 0.9959592918919544,
+        "precision": 0.28873072360616847,
+        "recall": 0.8948529411764706,
+        "f1_score": 0.4365919282511211,
+        "roc_auc": 0.9971098179354914,
+        "average_precision": 0.38728047888334993,
+        "confusion_matrix": {
+            "true_negative": 772981,
+            "false_positive": 2998,
+            "false_negative": 143,
+            "true_positive": 1217
+        }
+    }
+}

@@ -1,0 +1,38 @@
+{
+    "model": "lightgbm",
+    "training_sample": 500000,
+    "validation": {
+        "transactions": 934599,
+        "fraud_cases": 1629,
+        "threshold": 0.09161740701941382,
+        "accuracy": 0.9973325458298158,
+        "precision": 0.36268277177368086,
+        "recall": 0.7004297114794352,
+        "f1_score": 0.47790575916230366,
+        "roc_auc": 0.9967639665146415,
+        "average_precision": 0.5058751775520512,
+        "confusion_matrix": {
+            "true_negative": 930965,
+            "false_positive": 2005,
+            "false_negative": 488,
+            "true_positive": 1141
+        }
+    },
+    "test": {
+        "transactions": 777339,
+        "fraud_cases": 1360,
+        "threshold": 0.09161740701941382,
+        "accuracy": 0.9972302946333582,
+        "precision": 0.3513310836145482,
+        "recall": 0.6889705882352941,
+        "f1_score": 0.4653588279115967,
+        "roc_auc": 0.9974792355281294,
+        "average_precision": 0.48453997972785656,
+        "confusion_matrix": {
+            "true_negative": 774249,
+            "false_positive": 1730,
+            "false_negative": 423,
+            "true_positive": 937
+        }
+    }
+}
