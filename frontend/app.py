@@ -5,7 +5,8 @@ import pyarrow.parquet as pq
 
 from pathlib import Path
 
-# Configure application
+
+# Application configuration
 st.set_page_config(
     page_title="FraudShield AI",
     page_icon="🛡️",
@@ -14,17 +15,40 @@ st.set_page_config(
 
 API_URL = "http://127.0.0.1:8000"
 
-DATA_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "data"
-    / "transactions_clean.parquet"
-)
+ROOT = Path(__file__).resolve().parents[1]
+DATA_PATH = ROOT / "data" / "transactions_clean.parquet"
 
+
+# Required hybrid model features
 FEATURES = [
-    "amount", "hour", "day_of_week",
-    "is_foreign", "is_refund", "card_expired",
-    "card_type", "mcc", "use_chip"
+    "amount",
+    "hour",
+    "day_of_week",
+    "month",
+    "is_foreign",
+    "is_refund",
+    "card_expired",
+    "has_chip",
+    "card_type",
+    "card_brand",
+    "mcc",
+    "use_chip",
+    "merchant_state",
+    "current_age",
+    "yearly_income",
+    "total_debt",
+    "credit_score",
+    "num_credit_cards"
 ]
+
+
+MODEL_NAMES = {
+    "logistic": "Logistic Regression",
+    "lightgbm": "LightGBM",
+    "isolation_forest": "Isolation Forest",
+    "minibatch_kmeans": "MiniBatch K-Means"
+}
+
 
 MERCHANTS = {
     "Grocery Store": 5411,
@@ -39,90 +63,145 @@ MERCHANTS = {
     "Pharmacy": 5912
 }
 
+
 DAYS = [
-    "Monday", "Tuesday", "Wednesday",
-    "Thursday", "Friday", "Saturday", "Sunday"
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday"
 ]
 
-# Initialize screening state
-if "screening_running" not in st.session_state:
-    st.session_state.screening_running = False
 
-if "screening_history" not in st.session_state:
-    st.session_state.screening_history = []
+# Initialize session state
+defaults = {
+    "screening_running": False,
+    "screening_history": [],
+    "screening_index": 0,
+    "screening_error": None
+}
 
-if "screening_error" not in st.session_state:
-    st.session_state.screening_error = None
+for key, value in defaults.items():
 
-if "screening_index" not in st.session_state:
-    st.session_state.screening_index = 0
+    if key not in st.session_state:
+        st.session_state[key] = value
 
 
-# Load demonstration transactions
-@st.cache_data
+# Load historical transactions for demonstration
+@st.cache_data(show_spinner=False)
 def load_transactions():
+
+    if not DATA_PATH.exists():
+        raise FileNotFoundError(
+            "Historical transaction dataset is unavailable."
+        )
 
     parquet = pq.ParquetFile(DATA_PATH)
 
-    normal_parts = []
-    fraud_parts = []
+    normal_samples = []
+    fraud_samples = []
 
     normal_count = 0
-    fraud_count = 0
 
+    # Collect test transactions without loading the full dataset
     for batch in parquet.iter_batches(
-        batch_size=100000,
-        columns=FEATURES + ["date", "is_fraud", "id"]
+        batch_size=25000,
+        columns=FEATURES + ["id", "date", "is_fraud"]
     ):
 
         df = batch.to_pandas()
 
-        # Use historical testing transactions only
-        df = df[df["date"] >= pd.Timestamp("2019-01-01")]
+        df = df[
+            pd.to_datetime(df["date"]) >= "2019-01-01"
+        ]
 
+        if df.empty:
+            continue
+
+        normal = df[df["is_fraud"] == 0]
+        fraud = df[df["is_fraud"] == 1]
+
+        # Collect legitimate transactions
         if normal_count < 80:
 
-            normal = df[df["is_fraud"] == 0].head(
-                80 - normal_count
-            )
+            remaining = 80 - normal_count
 
-            normal_parts.append(normal)
-            normal_count += len(normal)
+            selected = normal.head(remaining)
 
-        if fraud_count < 20:
+            normal_samples.append(selected)
 
-            fraud = df[df["is_fraud"] == 1].head(
-                20 - fraud_count
-            )
+            normal_count += len(selected)
 
-            fraud_parts.append(fraud)
-            fraud_count += len(fraud)
+        # Collect fraud cases across the historical test period
+        if not fraud.empty:
 
-        if normal_count >= 80 and fraud_count >= 20:
-            break
+            fraud_samples.append(fraud)
 
-    if normal_count + fraud_count == 0:
-        return pd.DataFrame()
+    if not normal_samples or not fraud_samples:
 
-    # Randomize transaction order
-    return pd.concat(
-        normal_parts + fraud_parts,
+        raise RuntimeError(
+            "Insufficient historical transactions."
+        )
+
+    normal_data = pd.concat(
+        normal_samples,
         ignore_index=True
-    ).sample(frac=1).reset_index(drop=True)
+    )
+
+    fraud_data = pd.concat(
+        fraud_samples,
+        ignore_index=True
+    )
+
+    # Create a fraud-enriched demonstration sample
+    fraud_data = fraud_data.sample(
+        n=min(20, len(fraud_data))
+    )
+
+    transactions = pd.concat(
+        [normal_data, fraud_data],
+        ignore_index=True
+    )
+
+    return transactions.sample(
+        frac=1
+    ).reset_index(drop=True)
 
 
-# Request prediction from both models
-def analyze_transaction(transaction):
+# Convert dataset values into JSON-compatible types
+def prepare_transaction(row):
 
-    payload = {
-        **transaction,
-        "strategy": "isolation_forest"
+    return {
+        "amount": float(row["amount"]),
+        "hour": int(row["hour"]),
+        "day_of_week": int(row["day_of_week"]),
+        "month": int(row["month"]),
+        "is_foreign": int(row["is_foreign"]),
+        "is_refund": int(row["is_refund"]),
+        "card_expired": int(row["card_expired"]),
+        "has_chip": int(row["has_chip"]),
+        "card_type": str(row["card_type"]),
+        "card_brand": str(row["card_brand"]),
+        "mcc": int(row["mcc"]),
+        "use_chip": str(row["use_chip"]),
+        "merchant_state": str(row["merchant_state"]),
+        "current_age": float(row["current_age"]),
+        "yearly_income": float(row["yearly_income"]),
+        "total_debt": float(row["total_debt"]),
+        "credit_score": float(row["credit_score"]),
+        "num_credit_cards": int(row["num_credit_cards"])
     }
 
+
+# Send transaction to the hybrid backend
+def analyze_transaction(transaction):
+
     response = requests.post(
-        f"{API_URL}/predict-ensemble",
-        json=payload,
-        timeout=10
+        f"{API_URL}/predict-hybrid",
+        json=transaction,
+        timeout=30
     )
 
     response.raise_for_status()
@@ -130,39 +209,70 @@ def analyze_transaction(transaction):
     return response.json()
 
 
-# Display transaction recommendation
-def show_result(result):
+# Display the final transaction decision
+def show_decision(result):
 
-    if result["is_anomaly"]:
-        st.warning("⚠️ SUSPICIOUS — VERIFY TRANSACTION")
+    decision = result["decision"]
+
+    if decision == "APPROVE":
+
+        st.success("APPROVE — Transaction approved")
+
+    elif decision == "VERIFY":
+
+        st.warning("VERIFY — Additional verification required")
+
     else:
-        st.success("✅ NO ANOMALY DETECTED")
+
+        st.error("DENY — Transaction denied")
+
+    st.caption(result["reason"])
 
     col1, col2 = st.columns(2)
 
     col1.metric(
-        "Isolation Forest",
-        "Flagged"
-        if result["isolation_forest"]["is_anomaly"]
-        else "Not Flagged"
+        "LightGBM risk score",
+        f"{result['risk_score']:.4f}"
     )
 
     col2.metric(
-        "MiniBatch K-Means",
-        "Flagged"
-        if result["minibatch_kmeans"]["is_anomaly"]
-        else "Not Flagged"
+        "Suspicious model votes",
+        f"{result['suspicious_votes']} / 4"
     )
+
+
+# Display individual model predictions
+def show_model_predictions(result):
+
+    st.markdown("**Individual Model Predictions**")
+
+    for model, name in MODEL_NAMES.items():
+
+        flagged = result["model_votes"][model]
+
+        col1, col2 = st.columns([3, 1])
+
+        col1.write(name)
+
+        if flagged:
+
+            col2.markdown(":red[FLAGGED]")
+
+        else:
+
+            col2.markdown(":green[NORMAL]")
 
 
 # Application heading
 st.title("🛡️ FraudShield AI")
 
 st.caption(
-    "Intelligent Payment Card Fraud Detection System"
+    "Intelligent Payment Card Fraud Detection "
+    "and Transaction Decision System"
 )
 
-# Check backend connection
+
+# Check backend connectivity
 try:
 
     response = requests.get(
@@ -170,14 +280,18 @@ try:
         timeout=3
     )
 
-    if response.status_code == 200:
-        st.success("● System Online")
-    else:
-        st.error("● System Unavailable")
+    response.raise_for_status()
 
-except requests.exceptions.RequestException:
+    st.markdown("🟢 System Online")
 
-    st.error("● Backend Disconnected")
+except requests.RequestException:
+
+    st.error(
+        "Backend is offline. Start the FastAPI server."
+    )
+
+    st.stop()
+
 
 st.divider()
 
@@ -186,283 +300,400 @@ st.divider()
 st.subheader("Automated Transaction Screening")
 
 st.caption(
-    "Historical fraud-enriched demonstration. "
-    "A transaction is screened every two seconds."
+    "Replay historical transactions through "
+    "four machine learning models."
 )
 
-if not DATA_PATH.exists():
+st.caption(
+    "This demonstration intentionally includes more fraud "
+    "cases than real transaction traffic."
+)
 
-    st.error("Historical dataset not found.")
 
-else:
+# Load demonstration transactions
+try:
 
-    with st.spinner("Loading transactions..."):
+    with st.spinner("Loading historical transactions..."):
+
         transactions = load_transactions()
 
-    if transactions.empty:
+except Exception as error:
 
-        st.warning("No transactions available.")
+    st.error(str(error))
+
+    st.stop()
+
+
+# Screening controls
+start_col, stop_col, reset_col = st.columns(3)
+
+if start_col.button(
+    "▶ Start",
+    use_container_width=True,
+    disabled=(
+        st.session_state.screening_running
+        or st.session_state.screening_index >= len(transactions)
+    )
+):
+
+    st.session_state.screening_running = True
+    st.session_state.screening_error = None
+
+    st.rerun()
+
+
+if stop_col.button(
+    "■ Stop",
+    use_container_width=True,
+    disabled=not st.session_state.screening_running
+):
+
+    st.session_state.screening_running = False
+
+    st.rerun()
+
+
+if reset_col.button(
+    "↻ Reset",
+    use_container_width=True
+):
+
+    st.session_state.screening_running = False
+    st.session_state.screening_history = []
+    st.session_state.screening_index = 0
+    st.session_state.screening_error = None
+
+    load_transactions.clear()
+
+    st.rerun()
+
+
+# Refresh automated screening every two seconds
+@st.fragment(
+    run_every=(
+        2 if st.session_state.screening_running else None
+    )
+)
+def automated_screening():
+
+    history = st.session_state.screening_history
+
+    # Process the next historical transaction
+    if st.session_state.screening_running:
+
+        index = st.session_state.screening_index
+
+        if index < len(transactions):
+
+            row = transactions.iloc[index]
+
+            try:
+
+                transaction = prepare_transaction(row)
+
+                result = analyze_transaction(transaction)
+
+                actual = (
+                    "Fraudulent"
+                    if int(row["is_fraud"]) == 1
+                    else "Legitimate"
+                )
+
+                history.append({
+                    "ID": str(row["id"]),
+                    "Amount": float(row["amount"]),
+                    "Card": str(row["card_type"]),
+                    "Method": str(row["use_chip"]),
+                    "Merchant": int(row["mcc"]),
+                    "Decision": result["decision"],
+                    "Actual": actual,
+                    "Result": result
+                })
+
+                st.session_state.screening_index += 1
+
+            except Exception as error:
+
+                st.session_state.screening_error = str(error)
+
+                st.session_state.screening_running = False
+
+                st.rerun()
+
+        if (
+            st.session_state.screening_index
+            >= len(transactions)
+        ):
+
+            st.session_state.screening_running = False
+
+            st.rerun()
+
+
+    # Display transaction counters
+    approved = sum(
+        item["Decision"] == "APPROVE"
+        for item in history
+    )
+
+    verified = sum(
+        item["Decision"] == "VERIFY"
+        for item in history
+    )
+
+    denied = sum(
+        item["Decision"] == "DENY"
+        for item in history
+    )
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric("Processed", len(history))
+    col2.metric("Approved", approved)
+    col3.metric("Verify", verified)
+    col4.metric("Denied", denied)
+
+    st.progress(
+        min(len(history) / len(transactions), 1.0)
+    )
+
+    st.caption(
+        f"{len(history)} of {len(transactions)} "
+        "transactions processed"
+    )
+
+    if st.session_state.screening_error:
+
+        st.error(st.session_state.screening_error)
+
+    if not history:
+
+        st.info(
+            "Click Start to begin automated fraud screening."
+        )
+
+        return
+
+
+    # Display the most recent transaction
+    current = history[-1]
+
+    st.divider()
+
+    st.subheader("Current Transaction")
+
+    col1, col2 = st.columns(2)
+
+    col1.metric(
+        "Transaction Amount",
+        f"${current['Amount']:,.2f}"
+    )
+
+    col2.metric(
+        "Card Type",
+        current["Card"]
+    )
+
+    st.write(
+        f"**Payment method:** {current['Method']}"
+    )
+
+    st.write(
+        f"**Merchant category:** {current['Merchant']}"
+    )
+
+    show_decision(current["Result"])
+
+    show_model_predictions(current["Result"])
+
+
+    # Compare prediction with the historical label
+    st.divider()
+
+    st.markdown("**Actual Historical Label**")
+
+    if current["Actual"] == "Fraudulent":
+
+        st.markdown(":red[FRAUDULENT TRANSACTION]")
 
     else:
 
-        col1, col2, col3 = st.columns(3)
+        st.markdown(":green[LEGITIMATE TRANSACTION]")
 
-        if col1.button("▶ Start", type="primary"):
+    predicted_fraud = (
+        current["Decision"] != "APPROVE"
+    )
 
-            if st.session_state.screening_index < len(transactions):
+    actual_fraud = (
+        current["Actual"] == "Fraudulent"
+    )
 
-                st.session_state.screening_running = True
-                st.session_state.screening_error = None
+    if predicted_fraud == actual_fraud:
 
-        if col2.button("⏸ Stop"):
+        st.caption("Detection matches the historical label.")
 
-            st.session_state.screening_running = False
+    else:
 
-        if col3.button("🔄 Reset"):
-
-            st.session_state.screening_running = False
-            st.session_state.screening_history = []
-            st.session_state.screening_index = 0
-            st.session_state.screening_error = None
-
-            load_transactions.clear()
-            st.rerun()
-
-        # Automatically screen transactions
-        @st.fragment(
-            run_every=2
-            if st.session_state.screening_running
-            else None
+        st.caption(
+            "Detection differs from the historical label."
         )
-        def automated_screening():
 
-            history = st.session_state.screening_history
 
-            if st.session_state.screening_running:
+    # Display recent transaction history
+    st.divider()
 
-                index = st.session_state.screening_index
+    st.subheader("Recent Transactions")
 
-                if index < len(transactions):
+    recent = pd.DataFrame(
+        history[-5:][::-1]
+    )
 
-                    row = transactions.iloc[index]
+    recent = recent[
+        ["Amount", "Card", "Decision", "Actual"]
+    ].copy()
 
-                    transaction = {
-                        "amount": float(row["amount"]),
-                        "hour": int(row["hour"]),
-                        "day_of_week": int(row["day_of_week"]),
-                        "is_foreign": int(row["is_foreign"]),
-                        "is_refund": int(row["is_refund"]),
-                        "card_expired": int(row["card_expired"]),
-                        "card_type": str(row["card_type"]),
-                        "mcc": int(row["mcc"]),
-                        "use_chip": str(row["use_chip"])
-                    }
+    recent["Amount"] = recent["Amount"].apply(
+        lambda amount: f"${amount:,.2f}"
+    )
 
-                    try:
+    st.dataframe(
+        recent,
+        hide_index=True,
+        use_container_width=True
+    )
 
-                        result = analyze_transaction(transaction)
+    if len(history) >= len(transactions):
 
-                        history.append({
-                            "ID": int(row["id"]),
-                            "Amount": float(row["amount"]),
-                            "Card": str(row["card_type"]),
-                            "Method": str(row["use_chip"]),
-                            "Merchant": int(row["mcc"]),
-                            "Actual Fraud": bool(row["is_fraud"]),
-                            "Flagged": result["is_anomaly"],
-                            "Result": result
-                        })
+        st.success("Automated screening completed.")
 
-                        st.session_state.screening_index += 1
 
-                    except requests.exceptions.RequestException as error:
+automated_screening()
 
-                        st.session_state.screening_running = False
 
-                        st.session_state.screening_error = str(error)
-
-                        st.rerun()
-
-                if st.session_state.screening_index >= len(transactions):
-
-                    st.session_state.screening_running = False
-                    st.rerun()
-
-            # Display screening totals
-            flagged = sum(item["Flagged"] for item in history)
-
-            col1, col2, col3 = st.columns(3)
-
-            col1.metric("Processed", len(history))
-            col2.metric("Not Flagged", len(history) - flagged)
-            col3.metric("Suspicious", flagged)
-
-            if st.session_state.screening_error:
-
-                st.error(st.session_state.screening_error)
-
-            elif len(history) >= len(transactions):
-
-                st.success("Screening completed. Reset to restart.")
-
-            elif st.session_state.screening_running:
-
-                st.caption("● Screening transactions...")
-
-            else:
-
-                st.caption("Screening paused.")
-
-            # Display current transaction
-            if history:
-
-                latest = history[-1]
-
-                st.markdown("#### Current Transaction")
-
-                col1, col2 = st.columns(2)
-
-                col1.metric(
-                    "Amount",
-                    f"${latest['Amount']:,.2f}"
-                )
-
-                col2.metric("Card Type", latest["Card"])
-
-                st.write(
-                    f"**Payment Method:** {latest['Method']}"
-                )
-
-                st.write(
-                    f"**Merchant Code:** {latest['Merchant']}"
-                )
-
-                show_result(latest["Result"])
-
-                # Compare prediction with historical label
-                actual = latest["Actual Fraud"]
-                predicted = latest["Flagged"]
-
-                st.write(
-                    "**Actual Transaction:** "
-                    + ("Fraudulent" if actual else "Legitimate")
-                )
-
-                if actual == predicted:
-                    st.caption("Prediction matches historical label.")
-                else:
-                    st.caption("Prediction differs from historical label.")
-
-                # Display five recent transactions
-                st.markdown("#### Recent Transactions")
-
-                recent = pd.DataFrame([
-                    {
-                        "Amount": f"${item['Amount']:,.2f}",
-                        "Card": item["Card"],
-                        "Prediction": (
-                            "VERIFY" if item["Flagged"]
-                            else "NO ANOMALY"
-                        ),
-                        "Actual": (
-                            "Fraud" if item["Actual Fraud"]
-                            else "Legitimate"
-                        )
-                    }
-                    for item in history[::-1][:5]
-                ])
-
-                st.dataframe(
-                    recent,
-                    hide_index=True,
-                    use_container_width=True
-                )
-
-        automated_screening()
-
+# Optional manual anomaly detection
 st.divider()
 
-
-# Optional manual transaction screening
 with st.expander("Manual Transaction Screening"):
 
-    with st.form("manual_form"):
+    st.caption(
+        "Manual screening uses the two unsupervised models "
+        "because full customer information is not provided."
+    )
 
-        col1, col2 = st.columns(2)
+    with st.form("manual_transaction"):
 
-        with col1:
+        amount = st.number_input(
+            "Transaction Amount ($)",
+            value=100.0,
+            step=1.0
+        )
 
-            amount = st.number_input(
-                "Transaction Amount ($)",
-                value=100.0
-            )
+        card_type = st.selectbox(
+            "Card Type",
+            ["Credit", "Debit", "Debit (Prepaid)"]
+        )
 
-            card = st.selectbox(
-                "Card Type",
-                ["Credit", "Debit", "Debit (Prepaid)"]
-            )
+        method = st.selectbox(
+            "Payment Method",
+            [
+                "Chip Transaction",
+                "Online Transaction",
+                "Swipe Transaction"
+            ]
+        )
 
-            merchant = st.selectbox(
-                "Merchant Category",
-                list(MERCHANTS.keys())
-            )
+        merchant = st.selectbox(
+            "Merchant Category",
+            list(MERCHANTS.keys())
+        )
 
-            method = st.selectbox(
-                "Payment Method",
-                [
-                    "Chip Transaction",
-                    "Online Transaction",
-                    "Swipe Transaction"
-                ]
-            )
+        hour = st.slider(
+            "Transaction Hour",
+            0, 23, 14
+        )
 
-        with col2:
+        day = st.selectbox(
+            "Day of Week",
+            DAYS
+        )
 
-            hour = st.slider("Transaction Hour", 0, 23, 14)
+        foreign = st.checkbox(
+            "Foreign Transaction"
+        )
 
-            day = st.selectbox("Day of Week", DAYS)
-
-            foreign = st.checkbox("Foreign Transaction")
-
-            expired = st.checkbox("Expired Card")
+        expired = st.checkbox(
+            "Expired Card"
+        )
 
         submitted = st.form_submit_button(
             "Analyze Transaction",
-            type="primary",
             use_container_width=True
         )
+
 
     if submitted:
 
         transaction = {
-            "amount": amount,
+            "amount": float(amount),
             "hour": hour,
             "day_of_week": DAYS.index(day),
             "is_foreign": int(foreign),
             "is_refund": int(amount < 0),
             "card_expired": int(expired),
-            "card_type": card,
+            "card_type": card_type,
             "mcc": MERCHANTS[merchant],
-            "use_chip": method
+            "use_chip": method,
+            "strategy": "isolation_forest"
         }
 
         try:
 
-            result = analyze_transaction(transaction)
+            response = requests.post(
+                f"{API_URL}/predict-ensemble",
+                json=transaction,
+                timeout=30
+            )
 
-            show_result(result)
+            response.raise_for_status()
 
-        except requests.exceptions.RequestException as error:
+            result = response.json()
 
-            st.error(f"Analysis failed: {error}")
+            if result["is_anomaly"]:
 
+                st.warning(
+                    "SUSPICIOUS — Verification recommended"
+                )
+
+            else:
+
+                st.success(
+                    "NO ANOMALY DETECTED"
+                )
+
+            for key, name in [
+                ("isolation_forest", "Isolation Forest"),
+                ("minibatch_kmeans", "MiniBatch K-Means")
+            ]:
+
+                flagged = result[key]["is_anomaly"]
+
+                status = "FLAGGED" if flagged else "NORMAL"
+
+                st.write(f"**{name}:** {status}")
+
+        except requests.RequestException as error:
+
+            st.error(str(error))
+
+
+# Academic demonstration notice
 st.divider()
 
 st.caption(
-    "FraudShield AI | AI-Powered Payment Security"
+    "FraudShield AI | Academic Machine Learning Project"
 )
 
 st.caption(
-    "Anomaly predictions support fraud screening "
-    "and do not guarantee transaction legitimacy."
+    "Historical simulation only. Model decisions do not "
+    "guarantee that a transaction is legitimate or fraudulent."
 )
