@@ -1,36 +1,64 @@
 # FraudShield-AI
+
 AI-powered payment card fraud detection using supervised and unsupervised learning
 
-Methods/ algorithms that we will be using to train our model 
+## Methods
+
+Methods/ algorithms that we will be using to train our model
+
+### Supervised learning
 
 For supervised learning we will use:
-1) Logistic Regression
-2) Random Forest
-3) LightGBM or XGboost
+
+1. Logistic Regression
+2. Random Forest
+3. LightGBM or XGboost
+
+#### LightGBM / XGBoost
+
 Builds trees one after another, with each new tree fixing the mistakes of the ones before it.
-Pros:
 
-Usually the most accurate method for table-style data 
-Built-in setting for rare classes (scale_pos_weight), no need for SMOTE(creates synthetic data if the minority class is considered too low)
-LightGBM is very fast on millions of rows and can use category columns directly
-Handles missing values on its own
+**Pros**
 
-Cons
+- Usually the most accurate method for table-style data
+- Built-in setting for rare classes (scale_pos_weight), no need for SMOTE(creates synthetic data if the minority class is considered too low)
+- LightGBM is very fast on millions of rows and can use category columns directly
+- Handles missing values on its own
 
-More settings to tune (learning rate, tree depth, number of trees)
-Can overfit if the settings are wrong, so you need a validation set
-A "black box" unless you add an explanation tool like SHAP
+**Cons**
 
-Unsupervised Model
-1) Isolation Forest
+- More settings to tune (learning rate, tree depth, number of trees)
+- Can overfit if the settings are wrong, so you need a validation set
+- A "black box" unless you add an explanation tool like SHAP
 
-33 numeric features: ['amount', 'has_chip', 'num_cards_issued', 'credit_limit', 'year_pin_last_changed', 'current_age', 'retirement_age', 'latitude', 'longitude', 'per_capita_income', 'yearly_income', 'total_debt', 'credit_score', 'num_credit_cards', 'is_online', 'has_error', 'err_bad_card_number', 'err_bad_cvv', 'err_bad_expiration', 'err_bad_pin', 'err_bad_zipcode', 'err_insufficient_balance', 'err_technical_glitch', 'hour', 'day_of_week', 'month', 'account_age_years', 'years_since_pin_change', 'card_expired', 'is_refund', 'amount_to_limit', 'is_foreign', 'away_from_usual_state']
-6 categorical features: ['use_chip', 'merchant_state', 'mcc', 'card_brand', 'card_type', 'gender']
+### Unsupervised learning
 
+1. Isolation Forest
+
+## Features
+
+**33 numeric features:**
+
+```text
+['amount', 'has_chip', 'num_cards_issued', 'credit_limit', 'year_pin_last_changed', 'current_age', 'retirement_age', 'latitude', 'longitude', 'per_capita_income', 'yearly_income', 'total_debt', 'credit_score', 'num_credit_cards', 'is_online', 'has_error', 'err_bad_card_number', 'err_bad_cvv', 'err_bad_expiration', 'err_bad_pin', 'err_bad_zipcode', 'err_insufficient_balance', 'err_technical_glitch', 'hour', 'day_of_week', 'month', 'account_age_years', 'years_since_pin_change', 'card_expired', 'is_refund', 'amount_to_limit', 'is_foreign', 'away_from_usual_state']
+```
+
+**6 categorical features:**
+
+```text
+['use_chip', 'merchant_state', 'mcc', 'card_brand', 'card_type', 'gender']
+```
+
+## Data preparation
+
+```bash
 /Users/saulvilla/FraudShield-AI/src/.venv/bin/python /Users/saulvilla/FraudShield-AI/src/prepare_data.py
+```
+
+```text
 Loading clean data...
 transactions  fraud fraud_rate
-date                                
+date
 2010        831529   2573     0.309%
 2011        863428     37     0.004%
 2012        885421    923     0.104%
@@ -49,7 +77,11 @@ split          rows    fraud  fraud rate   date range
 train     7,203,025   10,343      0.144%   2010-01-01 to 2017-12-31
 val         934,599    1,629      0.174%   2018-01-01 to 2018-12-31
 test        777,339    1,360      0.175%   2019-01-01 to 2019-10-31
+```
 
+## Pipeline
+
+```text
 RAW DATA (Kaggle)
 transactions_data.csv, cards_data.csv, users_data.csv,
 train_fraud_labels.json, mcc_codes.json
@@ -77,42 +109,44 @@ train_fraud_labels.json, mcc_codes.json
 │  predictions/*.parquet            (per-transaction probabilities)
 ▼
 decision.py → 03_model_comparison.ipynb → simulate.py   (coming next)
+```
 
-When adding min_frequency to the model it was less accurate. Grouping rare categories made it harder to catch fraud. 
+When adding min_frequency to the model it was less accurate. Grouping rare categories made it harder to catch fraud.
 
-Key:
-        ROC-AUC: How well does the model rank fraud above normal transactions. 0.5 < x < 1.0
-        PR-AUC: How well does the model find fraud without false alarms across all thresholds. Above Fraud Rate 
-        Threshold: Cut off that determines if a transaction is fruad or not 0.5, 0.0 -> 1.0 
-        Precision: of everything flagged, how much was really fraud 0.7 < x < 1.0
-        F1:Score that balances recall and precision in one value. only gets high when both values get high. 0.7 < x < 1.0
-        Recall:Of all real fraud, how much did we catch 0.7 < x < 1.0
-        C: How closely the model fit the data Highest Pr value
-        Class_Weight: Exaggerates missed fraud cases over flagged normal transactions. (0: 1, 1: 50) " one missed fraud is worth 50 missed normal transactions"
-        
-        I want to…	Change this	File
-        
-        Catch more fraud (recall ↑)	Raise class_weight, lower threshold, lower VERIFY_AT	train_logistic.py, evaluate.py
-        
-        Bother fewer real customers (precision ↑)	Lower class_weight, raise threshold, raise VERIFY_AT / DENY_AT	train_logistic.py, evaluate.py
-        
-        Make the model better overall (PR-AUC ↑)	Add behavior features, try C values, try min_frequency	clean_data.py, train_logistic.py
-        
-        Fix overfitting (val much worse than train)	Lower C, use min_frequency	train_logistic.py
-        
-        Make experiments faster	MAX_TRAIN_ROWS = 500_000	train_logistic.py
-        
-        Keep results from overwriting	Change MODEL_NAME	train_logistic.py
+## Key
 
+- **ROC-AUC:** How well does the model rank fraud above normal transactions. 0.5 < x < 1.0
+- **PR-AUC:** How well does the model find fraud without false alarms across all thresholds. Above Fraud Rate
+- **Threshold:** Cut off that determines if a transaction is fruad or not 0.5, 0.0 -> 1.0
+- **Precision:** of everything flagged, how much was really fraud 0.7 < x < 1.0
+- **F1:** Score that balances recall and precision in one value. only gets high when both values get high. 0.7 < x < 1.0
+- **Recall:** Of all real fraud, how much did we catch 0.7 < x < 1.0
+- **C:** How closely the model fit the data Highest Pr value
+- **Class_Weight:** Exaggerates missed fraud cases over flagged normal transactions. (0: 1, 1: 50) " one missed fraud is worth 50 missed normal transactions"
 
-                
-                Log:
-                Values: 
-                        Threshold: 0.5
-                        C = (0.01, 0.1, 1.0)
-                        Class_weight: Not made yet
-                        min_frequency: not made yet
-                11/30/2026
+## Tuning cheat sheet
+
+| I want to… | Change this | File |
+|---|---|---|
+| Catch more fraud (recall ↑) | Raise class_weight, lower threshold, lower VERIFY_AT | train_logistic.py, evaluate.py |
+| Bother fewer real customers (precision ↑) | Lower class_weight, raise threshold, raise VERIFY_AT / DENY_AT | train_logistic.py, evaluate.py |
+| Make the model better overall (PR-AUC ↑) | Add behavior features, try C values, try min_frequency | clean_data.py, train_logistic.py |
+| Fix overfitting (val much worse than train) | Lower C, use min_frequency | train_logistic.py |
+| Make experiments faster | MAX_TRAIN_ROWS = 500_000 | train_logistic.py |
+| Keep results from overwriting | Change MODEL_NAME | train_logistic.py |
+
+## Logistic Regression log
+
+### 11/30/2026
+
+**Values:**
+
+- Threshold: 0.5
+- C = (0.01, 0.1, 1.0)
+- Class_weight: Not made yet
+- min_frequency: not made yet
+
+```text
 Loading splits...
 train: 2,000,000 rows, 2,871 fraud
 Training and tuning...
@@ -142,10 +176,9 @@ Decision buckets (verify >= 0.3, deny >= 0.7):
 approve     648,949 transactions        65 fraud      648,884 real customers
 verify       95,266 transactions        10 fraud       95,256 real customers
 deny         33,124 transactions     1,285 fraud       31,839 real customers
+```
 
-
-
-
+```text
 Loading splits...
 train: 2,000,000 rows, 2,871 fraud
 Training and tuning...
@@ -175,9 +208,11 @@ Decision buckets (verify >= 0.3, deny >= 0.7):
 approve     649,338 transactions        65 fraud      649,273 real customers
 verify       94,464 transactions        10 fraud       94,454 real customers
 deny         33,537 transactions     1,285 fraud       32,252 real customers
+```
 
+### 12/01/2026 C = (100.0, 1000.0, 10000.0)
 
-        **12/01/2026 C = (100.0, 1000.0, 10000.0)**
+```text
 train: 2,000,000 rows, 2,871 fraud
 Training and tuning...
 C=100.0  validation PR-AUC = 0.6132
@@ -206,8 +241,11 @@ Decision buckets (verify >= 0.3, deny >= 0.7):
 approve     649,338 transactions        65 fraud      649,273 real customers
 verify       94,464 transactions        10 fraud       94,454 real customers
 deny         33,537 transactions     1,285 fraud       32,252 real customers
+```
 
-        **12/01/2026 C = (50.0, 100.0, 250.0)**
+### 12/01/2026 C = (50.0, 100.0, 250.0)
+
+```text
 Loading splits...
 train: 2,000,000 rows, 2,871 fraud
 Training and tuning...
@@ -237,12 +275,14 @@ Decision buckets (verify >= 0.35, deny >= 0.75):
 approve     667,185 transactions        69 fraud      667,116 real customers
 verify       82,833 transactions         9 fraud       82,824 real customers
 deny         27,321 transactions     1,282 fraud       26,039 real customers
+```
 
-        **Added min_frequency to logistic_train.py** 
+### Added min_frequency to logistic_train.py
 
-        min_frequency set to 1000
-        C = (0.01, 0.1, 1.0)
+- min_frequency set to 1000
+- C = (0.01, 0.1, 1.0)
 
+```text
 train: 1,000,000 rows, 1,392 fraud
 normal : fraud = 717 : 1   → 'balanced' makes fraud count ~717x
 Training and tuning...
@@ -278,12 +318,14 @@ Decision buckets (verify >= 0.35, deny >= 0.75):
 approve     663,197 transactions        96 fraud      663,101 real customers
 verify       83,365 transactions        76 fraud       83,289 real customers
 deny         30,777 transactions     1,188 fraud       29,589 real customers
+```
 
+### Run at 500,000 max rows
 
-        **run at 500,000 max rows
-        min_frequency set to 10
-        C = (0.01, 0.1, 1.0)**
+- min_frequency set to 10
+- C = (0.01, 0.1, 1.0)
 
+```text
 train: 500,000 rows, 690 fraud
 normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
 Training and tuning...
@@ -319,11 +361,14 @@ Decision buckets (verify >= 0.35, deny >= 0.75):
 approve     775,623 transactions       554 fraud      775,069 real customers
 verify        1,114 transactions       353 fraud          761 real customers
 deny            602 transactions       453 fraud          149 real customers
+```
 
-                **run at 500,000 max rows
-                min_frequency set to 100
-                C = (0.01, 0.1, 1.0)**
+### Run at 500,000 max rows
 
+- min_frequency set to 100
+- C = (0.01, 0.1, 1.0)
+
+```text
 train: 500,000 rows, 690 fraud
 normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
 Training and tuning...
@@ -359,13 +404,16 @@ Decision buckets (verify >= 0.35, deny >= 0.75):
 approve     775,983 transactions     1,030 fraud      774,953 real customers
 verify        1,086 transactions       267 fraud          819 real customers
 deny            270 transactions        63 fraud          207 real customers
+```
 
-                        **run at 500,000 max rows
-                        min_frequency set to 100
-                        C = (0.01, 0.1, 1.0)
-                        VERIFY_AT = 0.25
-                        DENY_AT = 0.65**
+### Run at 500,000 max rows
 
+- min_frequency set to 100
+- C = (0.01, 0.1, 1.0)
+- VERIFY_AT = 0.25
+- DENY_AT = 0.65
+
+```text
 train: 500,000 rows, 690 fraud
 normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
 Training and tuning...
@@ -401,14 +449,16 @@ Decision buckets (verify >= 0.25, deny >= 0.65):
 approve     774,903 transactions       918 fraud      773,985 real customers
 verify        1,979 transactions       334 fraud        1,645 real customers
 deny            457 transactions       108 fraud          349 real customers
+```
 
+### Run at 500,000 max rows
 
-                **run at 500,000 max rows
-                min_frequency set to 100
-                C = (1.0, 10.0, 100.0)
-                VERIFY_AT = 0.25
-                DENY_AT = 0.65**
+- min_frequency set to 100
+- C = (1.0, 10.0, 100.0)
+- VERIFY_AT = 0.25
+- DENY_AT = 0.65
 
+```text
 train: 500,000 rows, 690 fraud
 normal : fraud = 724 : 1   → 'balanced' makes fraud count ~724x
 Training and tuning...
@@ -444,13 +494,16 @@ Decision buckets (verify >= 0.25, deny >= 0.65):
 approve     775,031 transactions       933 fraud      774,098 real customers
 verify        1,857 transactions       307 fraud        1,550 real customers
 deny            451 transactions       120 fraud          331 real customers
-                                
-                                **run at 2,000,000 max rows
-                                min_frequency set to  None
-                                C = (250.0)
-                                VERIFY_AT = 0.25
-                                DENY_AT = 0.65**
+```
 
+### Run at 2,000,000 max rows
+
+- min_frequency set to  None
+- C = (250.0)
+- VERIFY_AT = 0.25
+- DENY_AT = 0.65
+
+```text
 train: 2,000,000 rows, 2,871 fraud
 normal : fraud = 696 : 1   → 'balanced' makes fraud count ~696x
 Training and tuning...
@@ -480,13 +533,16 @@ Decision buckets (verify >= 0.25, deny >= 0.65):
 approve     630,772 transactions        65 fraud      630,707 real customers
 verify      107,174 transactions        11 fraud      107,163 real customers
 deny         39,393 transactions     1,284 fraud       38,109 real customers
+```
 
-                **run at 2,000,000 max rows
-                min_frequency set to  None
-                C = (250.0)
-                VERIFY_AT = 0.30
-                DENY_AT = 0.70**
+### Run at 2,000,000 max rows
 
+- min_frequency set to  None
+- C = (250.0)
+- VERIFY_AT = 0.30
+- DENY_AT = 0.70
+
+```text
 train: 2,000,000 rows, 2,871 fraud
 normal : fraud = 696 : 1   → 'balanced' makes fraud count ~696x
 Training and tuning...
@@ -516,22 +572,28 @@ Decision buckets (verify >= 0.3, deny >= 0.7):
 approve     649,934 transactions        68 fraud      649,866 real customers
 verify       94,632 transactions        10 fraud       94,622 real customers
 deny         32,773 transactions     1,282 fraud       31,491 real customers
+```
 
-                What each feature tells the model
-                Feature	Fraud pattern it catches
-                seconds_since_last_txn	Stolen cards are often used rapidly, many times in a row
-                card_txn_count_so_far	New cards behave differently from long-used ones
-                amount_minus_card_avg	"This is way more than this person usually spends"
-                amount_above_card_max	Largest purchase this card has ever made
-                new_merchant_for_card / new_mcc_for_card	Never shopped here, or at this type of store, before
-                new_state_for_card	First in-person purchase in this state
-                txns_last_1h / txns_last_24h	Bursts of activity
-                amount_last_24h	Draining the card quickly
-                errors_last_24h	Bad PINs or bad CVVs just before a purchase, i.e. someone guessing
-                online_x_amount, night_x_online	Combinations Logistic Regression can't work out alone
-                 A leak to know about: away_from_usual_state works out each client's usual state from all of their transactions,    │graphify-out/.graphify_labels.json (untracked) including later ones and ones in val/test. That's a small leak of future data. To fix it, compute the usual state from train rows only, or from the card's past rows like your new features do.
+## What each feature tells the model
 
+| Feature | Fraud pattern it catches |
+|---|---|
+| seconds_since_last_txn | Stolen cards are often used rapidly, many times in a row |
+| card_txn_count_so_far | New cards behave differently from long-used ones |
+| amount_minus_card_avg | "This is way more than this person usually spends" |
+| amount_above_card_max | Largest purchase this card has ever made |
+| new_merchant_for_card / new_mcc_for_card | Never shopped here, or at this type of store, before |
+| new_state_for_card | First in-person purchase in this state |
+| txns_last_1h / txns_last_24h | Bursts of activity |
+| amount_last_24h | Draining the card quickly |
+| errors_last_24h | Bad PINs or bad CVVs just before a purchase, i.e. someone guessing |
+| online_x_amount, night_x_online | Combinations Logistic Regression can't work out alone |
 
+> **A leak to know about:** away_from_usual_state works out each client's usual state from all of their transactions, including later ones and ones in val/test. That's a small leak of future data. To fix it, compute the usual state from train rows only, or from the card's past rows like your new features do.
+
+### Logistic Regression with the new features
+
+```text
 train: 2,000,000 rows, 2,853 fraud
 normal : fraud = 700 : 1   → 'balanced' makes fraud count ~700x
 Training and tuning...
@@ -559,37 +621,47 @@ Decision buckets (verify >= 0.98, deny >= 0.9999):
 approve     772,561 transactions       101 fraud      772,460 real customers
 verify        3,685 transactions       420 fraud        3,265 real customers
 deny          1,093 transactions       839 fraud          254 real customers
+```
 
-                
-                Transformer Encoder classifier
-                1st) clustering unsupervised vs supervised equivalent to 
-                outerlayers
-                Classical data try classical things?
-                
-        LightGBM model
-                Overfitting settings
-                colsample_bytree	Each tree sees only this share of features	0.8	0.5, 0.7, 0.8, 1.0
-                subsample	Each tree sees only this share of rows	0.8	0.6, 0.8, 1.0
-                reg_lambda	Penalty on extreme leaf values (similar to C, but higher = more penalty)	1.0	0, 1, 5, 10
-                reg_alpha	A different penalty that can switch weak features off	not set	0, 0.1, 1
-                max_depth	Hard limit on how many questions deep a tree goes	not set (-1 = unlimited)	-1, 6, 8, 12
-                min_split_gain	Only split if it improves things by at least this much	not set (0)	0, 0.01, 0.1
+## Transformer Encoder classifier
 
-                Signal	Means	Fix
-                ROC-AUC < 0.5	Bug	Check the data
-                PR-AUC ≈ fraud rate	Learned nothing	Check features and labels
-                PR-AUC > 0.95	Possible leakage	Check the top feature
-                Train ≫ val (gap > 0.15)	Overfitting	Simpler trees / ↓ C
-                Train ≈ val, both low	Underfitting	More complex model / features
-                trees used ≈ max	Not finished	↑ trees or ↑ learning_rate
-                trees used < 50	Overfits fast	↓ learning_rate / simpler trees
-                FN high, PR-AUC good	Threshold	↓ VERIFY_AT
-                FP high, PR-AUC good	Threshold	↑ VERIFY_AT / DENY_AT
-                FN and FP high	Model	Features, LightGBM, tuning
-                Missed fraud is one type	Blind spot	Add a feature for that type
-                Winner at the edge of the grid	Range too small	Extend the range
-                Change < 0.01	Noise	Stop tuning
+- 1st) clustering unsupervised vs supervised equivalent to outerlayers
+- Classical data try classical things?
 
+## LightGBM model
+
+### Overfitting settings
+
+| Setting | What it does | Current | Values to try |
+|---|---|---|---|
+| colsample_bytree | Each tree sees only this share of features | 0.8 | 0.5, 0.7, 0.8, 1.0 |
+| subsample | Each tree sees only this share of rows | 0.8 | 0.6, 0.8, 1.0 |
+| reg_lambda | Penalty on extreme leaf values (similar to C, but higher = more penalty) | 1.0 | 0, 1, 5, 10 |
+| reg_alpha | A different penalty that can switch weak features off | not set | 0, 0.1, 1 |
+| max_depth | Hard limit on how many questions deep a tree goes | not set (-1 = unlimited) | -1, 6, 8, 12 |
+| min_split_gain | Only split if it improves things by at least this much | not set (0) | 0, 0.01, 0.1 |
+
+### Reading the results
+
+| Signal | Means | Fix |
+|---|---|---|
+| ROC-AUC < 0.5 | Bug | Check the data |
+| PR-AUC ≈ fraud rate | Learned nothing | Check features and labels |
+| PR-AUC > 0.95 | Possible leakage | Check the top feature |
+| Train ≫ val (gap > 0.15) | Overfitting | Simpler trees / ↓ C |
+| Train ≈ val, both low | Underfitting | More complex model / features |
+| trees used ≈ max | Not finished | ↑ trees or ↑ learning_rate |
+| trees used < 50 | Overfits fast | ↓ learning_rate / simpler trees |
+| FN high, PR-AUC good | Threshold | ↓ VERIFY_AT |
+| FP high, PR-AUC good | Threshold | ↑ VERIFY_AT / DENY_AT |
+| FN and FP high | Model | Features, LightGBM, tuning |
+| Missed fraud is one type | Blind spot | Add a feature for that type |
+| Winner at the edge of the grid | Range too small | Extend the range |
+| Change < 0.01 | Noise | Stop tuning |
+
+### First run
+
+```text
 train: 7,203,025 rows, 10,343 fraud
 Training and tuning...
 {'num_leaves': 31, 'scale_pos_weight': 1, 'min_child_samples': 100}  trees used:   27   validation PR-AUC = 0.7442
@@ -631,9 +703,11 @@ Decision buckets (verify >= 0.98, deny >= 0.9999):
 approve     777,331 transactions     1,360 fraud      775,971 real customers
 verify            8 transactions         0 fraud            8 real customers
 deny              0 transactions         0 fraud            0 real customers
+```
 
-        tweaked some settings
+### Tweaked some settings
 
+```text
 train: 2,000,000 rows, 2,853 fraud
 Training and tuning...
 {'num_leaves': 31, 'scale_pos_weight': 1, 'min_child_samples': 200}  trees used:  240   validation PR-AUC = 0.6308
@@ -675,9 +749,11 @@ Decision buckets (verify >= 0.98, deny >= 0.9999):
 approve     777,337 transactions     1,358 fraud      775,979 real customers
 verify            2 transactions         2 fraud            0 real customers
 deny              0 transactions         0 fraud            0 real customers
+```
 
-        Tweaked more settings
+### Tweaked more settings
 
+```text
 train: 2,000,000 rows, 2,853 fraud
 Training and tuning...
 {'num_leaves': 15, 'scale_pos_weight': 1, 'min_child_samples': 100}  trees used:  309   validation PR-AUC = 0.6433
@@ -712,7 +788,6 @@ deny              2 transactions         2 fraud            0 real customers
 ===== lightgbm on test =====
 rows: 777,339   fraud cases: 1,360
 ROC-AUC: 0.9974   PR-AUC: 0.6331
-At threshold 0.5:  precision 0.906   recall 0.185   F
 At threshold 0.5:  precision 0.906   recall 0.185   F1 0.307
 caught fraud (TP): 251    missed fraud (FN): 1,109
 false alarms (FP): 26    correct normal (TN): 775,953
@@ -720,9 +795,11 @@ Decision buckets (verify >= 0.98, deny >= 0.9999):
 approve     777,335 transactions     1,356 fraud      775,979 real customers
 verify            4 transactions         4 fraud            0 real customers
 deny              0 transactions         0 fraud            0 real customers
+```
 
-### after suggested tweaks.
+### After suggested tweaks
 
+```text
 train: 7,203,025 rows, 10,343 fraud
 Training and tuning...
 {'num_leaves': 31, 'min_child_samples': 100}  trees used:   28   validation PR-AUC = 0.7279
@@ -764,9 +841,11 @@ Decision buckets (verify >= 0.98, deny >= 0.9999):
 approve     777,328 transactions     1,350 fraud      775,978 real customers
 verify           11 transactions        10 fraud            1 real customers
 deny              0 transactions         0 fraud            0 real customers
+```
 
-### Logistic regression at full scale ~30 mins
+## Logistic Regression at full scale (~30 mins)
 
+```text
 train: 7,203,025 rows, 10,343 fraud
 normal : fraud = 695 : 1   → 'balanced' makes fraud count ~695x
 Training and tuning...
@@ -794,8 +873,11 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
 approve     483,487 transactions         0 fraud      483,487 real customers
 verify      253,437 transactions         3 fraud      253,434 real customers
 deny         40,415 transactions     1,357 fraud       39,058 real customers
+```
 
-### Isolation Forest
+## Isolation Forest
+
+```text
 Loading splits...
 fitting on 1,000,000 training rows, 41 numeric features
 Training (no labels) and tuning...
@@ -835,9 +917,11 @@ test:
 most unusual   1% of transactions contain  27.7% of all fraud
 most unusual   5% of transactions contain  71.4% of all fraud
 most unusual  10% of transactions contain  99.8% of all fraud
+```
 
-### K-mean Clustering
+## K-means Clustering
 
+```text
 fitting on 1,000,000 training rows, 41 numeric features
 Clustering (no labels) and tuning K...
 K=10   validation PR-AUC = 0.0461
@@ -847,7 +931,7 @@ Best K = 20
 
 Riskiest clusters (overall fraud rate 0.145%):
 transactions  fraud_rate      amount  is_online    hour  is_foreign  new_merchant_for_card  txns_last_24h
-cluster                                                                                                           
+cluster
 7                6905       0.035  485.605988      0.728  13.708       0.000                  0.423          1.136
 18              21002       0.014   98.258003      0.104  12.995       0.005                  1.000          0.908
 2               46283       0.007   46.012001      1.000  12.981       0.000                  0.045          1.910
@@ -875,7 +959,9 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
 approve      17,934 transactions         0 fraud       17,934 real customers
 verify      388,744 transactions         0 fraud      388,744 real customers
 deny        370,661 transactions     1,360 fraud      369,301 real customers
+```
 
+```text
 Loading splits...
 fitting on 1,000,000 training rows, 41 numeric features
 Clustering (no labels) and tuning K...
@@ -886,7 +972,7 @@ Best K = 20
 
 Riskiest clusters (overall fraud rate 0.145%):
 transactions  fraud_rate      amount  is_online    hour  is_foreign  new_merchant_for_card  txns_last_24h
-cluster                                                                                                           
+cluster
 7                6905       0.035  485.605988      0.728  13.708       0.000                  0.423          1.136
 18              21002       0.014   98.258003      0.104  12.995       0.005                  1.000          0.908
 2               46283       0.007   46.012001      1.000  12.981       0.000                  0.045          1.910
@@ -914,10 +1000,11 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
 approve      17,934 transactions         0 fraud       17,934 real customers
 verify      388,744 transactions         0 fraud      388,744 real customers
 deny        370,661 transactions     1,360 fraud      369,301 real customers
+```
 
+## Transformer
 
-### Transformer 
-
+```text
 train subset: 1,510,343 rows, 10,343 fraud (normal : fraud = 145 : 1)
 Preparing features...
 47 numeric + 6 categorical tokens + 1 [CLS]
@@ -953,9 +1040,13 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
 approve     769,699 transactions        17 fraud      769,682 real customers
 verify        6,817 transactions       645 fraud        6,172 real customers
 deny            823 transactions       698 fraud          125 real customers
+```
 
-### Random Forest
+## Random Forest
 
+### min_samples_leaf = 1
+
+```text
 train: 2,000,000 rows, 2,853 fraud
 Training and tuning...
 {'min_samples_leaf': 1}  train PR-AUC = 0.9607   validation PR-AUC = 0.1039   (6.1 min)
@@ -980,7 +1071,7 @@ rows: 934,599   fraud cases: 1,629
 ROC-AUC: 0.9772   PR-AUC: 0.1896
 At threshold 0.5:  precision 0.846   recall 0.007   F1 0.013
 caught fraud (TP): 11    missed fraud (FN): 1,618
-false alarms (FP)[: 2 ]()   correct normal (TN): 932,968
+false alarms (FP): 2    correct normal (TN): 932,968
 Decision buckets (verify >= 0.02, deny >= 0.5):
 approve     929,180 transactions       603 fraud      928,577 real customers
 verify        5,406 transactions     1,015 fraud        4,391 real customers
@@ -996,7 +1087,11 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
 approve     773,548 transactions       728 fraud      772,820 real customers
 verify        3,791 transactions       632 fraud        3,159 real customers
 deny              0 transactions         0 fraud            0 real customers
+```
 
+### min_samples_leaf = 5
+
+```text
 train: 2,000,000 rows, 2,853 fraud
 Training and tuning...
 {'min_samples_leaf': 5}  train PR-AUC = 0.8095   validation PR-AUC = 0.0872   (2.1 min)
@@ -1037,5 +1132,6 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
 approve     767,402 transactions       304 fraud      767,098 real customers
 verify        9,920 transactions     1,056 fraud        8,864 real customers
 deny             17 transactions         0 fraud           17 real customers
+```
 
-Conclusion
+## Conclusion
