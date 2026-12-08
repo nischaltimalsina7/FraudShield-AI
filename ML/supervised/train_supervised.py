@@ -512,14 +512,18 @@ def main():
         )
 
     # Train Logistic Regression
-    # Reuse completed Logistic Regression results
-    print("\nReusing Logistic Regression results...")
+    print("\nTraining Logistic Regression...")
 
-    with open(
-        RESULTS_DIR / "logistic_metrics.json", "r"
-    ) as file:
-        logistic_results = json.load(file)
+    logistic_model = build_logistic()
 
+    logistic_model.fit(X_train, y_train)
+
+    logistic_results = evaluate_and_save(
+        logistic_model,
+        "logistic"
+    )
+
+    del logistic_model
     gc.collect()
 
     # Train LightGBM
