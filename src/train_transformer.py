@@ -9,7 +9,8 @@ A "tabular Transformer" (FT-Transformer style):
     4. the [CLS] token goes to a small classifier layer -> fraud probability
 
 Same structure as the other model files:
-    load_split() -> prepare features -> train (tune on val) -> evaluate() -> save
+    load_split() -> prepare features -> train (tune on val) -> save
+(scoring is separate: python evaluate_models.py transformer)
 
 
 """
@@ -26,7 +27,6 @@ import torch.nn as nn
 from sklearn.metrics import average_precision_score
 from sklearn.preprocessing import QuantileTransformer
 
-from Prepare_data.evaluate import evaluate
 from Prepare_data.prepare_data import load_split
 
 MODEL_NAME = "transformer"
@@ -38,7 +38,7 @@ SEED = 42
 # ---------------------------------------------------------------------------
 # Keep ALL training fraud + this many random normal transactions.
 # (7.2M rows per epoch is too slow; fewer normal rows also helps with imbalance.)
-NORMAL_ROWS = 1_500_000
+NORMAL_ROWS = 500_000
 
 # ---------------------------------------------------------------------------
 # Settings to try (each dict = one full training run). Best on validation wins.
@@ -46,9 +46,9 @@ NORMAL_ROWS = 1_500_000
 # ---------------------------------------------------------------------------
 PARAM_GRID = [
     {},                                   # control = BASE_PARAMS as they are
-    # {"dropout": 0.2},
-    # {"d_model": 64, "n_heads": 8},
-    # {"pos_weight": 5.0},
+    {"dropout": 0.2},
+    {"d_model": 64, "n_heads": 8},
+    {"pos_weight": 5.0},
 ]
 
 BASE_PARAMS = {
@@ -89,8 +89,7 @@ def get_device():
 # ---------------------------------------------------------------------------
 def load_data():
     X_train, y_train, _ = load_split("train")
-    X_val, y_val, meta_val = load_split("val")
-    X_test, y_test, meta_test = load_split("test")
+    X_val, y_val, _ = load_split("val")
 
     # All fraud + a random sample of normal transactions
     fraud_idx = y_train.index[y_train == 1]
@@ -102,7 +101,7 @@ def load_data():
 
     print(f"train subset: {len(X_train):,} rows, {y_train.sum():,} fraud "
           f"(normal : fraud = {(y_train == 0).sum() / y_train.sum():.0f} : 1)")
-    return X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test
+    return X_train, y_train, X_val, y_val
 
 
 # ---------------------------------------------------------------------------
@@ -246,13 +245,12 @@ def main():
     print(f"device: {device}")
 
     print("Loading splits...")
-    X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test = load_data()
+    X_train, y_train, X_val, y_val = load_data()
 
     print("Preparing features...")
     prep = Preprocessor().fit(X_train)
     x_num_tr, x_cat_tr = prep.transform(X_train)
     x_num_val, x_cat_val = prep.transform(X_val)
-    x_num_te, x_cat_te = prep.transform(X_test)
     y_tr = torch.tensor(y_train.to_numpy(), dtype=torch.float32)
     print(f"{len(prep.numeric_cols)} numeric + {len(prep.categorical_cols)} categorical tokens + 1 [CLS]")
     del X_train
@@ -260,9 +258,6 @@ def main():
     print("Training and tuning...")
     data = (x_num_tr, x_cat_tr, y_tr, x_num_val, x_cat_val, y_val)
     model, params = train_and_tune(data, prep.cardinalities, device)
-
-    evaluate(MODEL_NAME, "val", y_val, predict_proba(model, x_num_val, x_cat_val, device), meta_val)
-    evaluate(MODEL_NAME, "test", y_test, predict_proba(model, x_num_te, x_cat_te, device), meta_test)
 
     MODEL_DIR.mkdir(exist_ok=True)
     torch.save({"state_dict": model.state_dict(), "params": params,
@@ -273,6 +268,7 @@ def main():
     joblib.dump({"quantile": prep.quantile, "numeric_cols": prep.numeric_cols,
                  "categorical_cols": prep.categorical_cols}, MODEL_DIR / f"{MODEL_NAME}_preprocessor.joblib")
     print(f"\nSaved model to {MODEL_DIR / MODEL_NAME}.pt (+ _preprocessor.joblib)")
+    print(f"Score it with: python evaluate_models.py {MODEL_NAME}")
 
 
 if __name__ == "__main__":

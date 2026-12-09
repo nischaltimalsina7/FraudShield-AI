@@ -19,14 +19,13 @@ import numpy as np
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import average_precision_score
 
-from Prepare_data.evaluate import evaluate
 from Prepare_data.prepare_data import load_split
-from train_clustering import TIME_TRENDING, to_percentile
+from train_clustering import TIME_TRENDING
 
 MODEL_NAME = "isolation_forest"
 MODEL_DIR = Path("models")
 
-FIT_ROWS = 1_000_000
+FIT_ROWS = 500000
 
 # max_samples = how many transactions each tree sees.
 # Small = each tree only sees a rough outline, which is often enough to spot outliers.
@@ -40,8 +39,7 @@ BASE_PARAMS = {"n_estimators": 200, "n_jobs": -1, "random_state": 42}
 
 def load_data():
     X_train, y_train, _ = load_split("train")
-    X_val, y_val, meta_val = load_split("val")
-    X_test, y_test, meta_test = load_split("test")
+    X_val, y_val, _ = load_split("val")
 
     # Same feature choice as K-Means: numeric only, no time-trending features
     numeric_cols = [c for c in X_train.select_dtypes(exclude="category").columns
@@ -51,7 +49,7 @@ def load_data():
         X_train = X_train.sample(n=FIT_ROWS, random_state=42)
 
     print(f"fitting on {len(X_train):,} training rows, {len(numeric_cols)} numeric features")
-    return X_train[numeric_cols], X_val[numeric_cols], y_val, meta_val, X_test[numeric_cols], y_test, meta_test
+    return X_train[numeric_cols], X_val[numeric_cols], y_val
 
 
 def anomaly_score(model, X):
@@ -85,21 +83,16 @@ def fraud_in_most_unusual(y, scores):
 
 def main():
     print("Loading splits...")
-    X_train, X_val, y_val, meta_val, X_test, y_test, meta_test = load_data()
+    X_train, X_val, y_val = load_data()
 
     print("Training (no labels) and tuning...")
     model, train_scores_sorted = train_and_tune(X_train, X_val, y_val)
-
-    for split, X, y, meta in [("val", X_val, y_val, meta_val), ("test", X_test, y_test, meta_test)]:
-        scores = to_percentile(anomaly_score(model, X), train_scores_sorted)
-        evaluate(MODEL_NAME, split, y, scores, meta)
-        print(f"\n{split}:")
-        fraud_in_most_unusual(y, scores)
 
     MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump({"model": model, "train_scores_sorted": train_scores_sorted},
                 MODEL_DIR / f"{MODEL_NAME}.joblib")
     print(f"\nSaved model to {MODEL_DIR / MODEL_NAME}.joblib")
+    print(f"Score it with: python evaluate_models.py {MODEL_NAME}")
 
 
 if __name__ == "__main__":

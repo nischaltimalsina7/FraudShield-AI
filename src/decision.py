@@ -87,6 +87,8 @@ def bucket_stats(y, scores, verify_at, deny_at):
     deny = scores >= deny_at
     verify = (scores >= verify_at) & ~deny
     total_fraud = y.sum()
+    flagged = verify | deny
+    real_bothered = int((y[flagged] == 0).sum())
     return {
         "fraud_stopped": (y[deny].sum() + y[verify].sum()) / total_fraud,
         "fraud_approved": int(y[~deny & ~verify].sum()),
@@ -94,6 +96,12 @@ def bucket_stats(y, scores, verify_at, deny_at):
         "real_denied": int((y[deny] == 0).sum()),
         "real_bothered": int((y[verify | deny] == 0).sum()),
         "deny_precision": y[deny].mean() if deny.any() else float("nan"),
+        # Plain-English percentages (flagged = verify or deny)
+        "accuracy": float(((flagged == 1) == (y == 1)).mean()),        # misleading alone - see report
+        "accuracy_if_approve_all": float(1 - y.mean()),                 # the "do nothing" baseline
+        "alerts_that_are_fraud": float(y[flagged].mean()) if flagged.any() else float("nan"),
+        "real_approved_pct": float(1 - real_bothered / max((y == 0).sum(), 1)),
+        "one_in_x_real_bothered": float((y == 0).sum() / real_bothered) if real_bothered else float("inf"),
     }
 
 
@@ -146,6 +154,19 @@ def main():
             prec_txt = "-" if np.isnan(r.deny_precision) else f"{r.deny_precision:.1%}"
             print(f"{r.model:<18}{r.verify_at:>11.4g}{deny_txt:>11}{r.fraud_stopped:>14.1%}{r.fraud_approved:>16,}"
                   f"{r.real_verified:>15,}{r.real_denied:>13,}{prec_txt:>14}")
+        print()
+
+    test_rows = summary[summary.split == "test"]
+    if not test_rows.empty:
+        print("===== PLAIN ENGLISH (test year 2019) =====")
+        print("Accuracy = % of all transactions handled correctly. Approving EVERYTHING already scores "
+              f"{test_rows.accuracy_if_approve_all.iloc[0]:.2%},\nso compare models on the other columns.\n")
+        print(f"{'model':<18}{'accuracy':>10}{'fraud caught':>14}{'alerts that are fraud':>23}"
+              f"{'real customers bothered':>26}")
+        for r in test_rows.sort_values("real_bothered").itertuples():
+            alerts = "-" if np.isnan(r.alerts_that_are_fraud) else f"{r.alerts_that_are_fraud:.0%}"
+            bothered = "none" if np.isinf(r.one_in_x_real_bothered) else f"1 in {round(r.one_in_x_real_bothered):,}"
+            print(f"{r.model:<18}{r.accuracy:>10.2%}{r.fraud_stopped:>14.0%}{alerts:>23}{bothered:>26}")
         print()
 
     best = summary[summary.split == "val"].sort_values("real_bothered").iloc[0]

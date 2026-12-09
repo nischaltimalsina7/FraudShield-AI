@@ -1134,4 +1134,9 @@ verify        9,920 transactions     1,056 fraud        8,864 real customers
 deny             17 transactions         0 fraud           17 real customers
 ```
 
+
+
+
 ## Conclusion
+ground truth of the dataset unbaised
+consider no 

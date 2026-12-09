@@ -5,7 +5,7 @@ This file is also the TEMPLATE for the other models. Every model file:
     1. loads the same splits          (prepare_data.load_split)
     2. prepares features for its model
     3. trains on train, tunes on val
-    4. scores val and test             (evaluate.evaluate)
+    4. (scoring is separate: python evaluate_models.py)
     5. saves the model                 (models/)
 
 Run from the project folder:
@@ -21,7 +21,6 @@ from sklearn.metrics import average_precision_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-from Prepare_data.evaluate import evaluate
 from Prepare_data.prepare_data import load_split
 from itertools import product
 
@@ -30,7 +29,7 @@ MODEL_NAME = "logistic"
 MODEL_DIR = Path(__file__).resolve().parent / "models"
 
 # Set to a number (e.g. 2_000_000) to train on a random subset if memory runs out
-MAX_TRAIN_ROWS = None
+MAX_TRAIN_ROWS = 2000000
 
 # Settings to try. C controls how simple the model is (smaller = simpler).
 C_VALUES = [250.0]
@@ -42,8 +41,7 @@ CLASS_WEIGHTS = ["balanced"]
 # ---------------------------------------------------------------------------
 def load_data():
     X_train, y_train, _ = load_split("train")
-    X_val, y_val, meta_val = load_split("val")
-    X_test, y_test, meta_test = load_split("test")
+    X_val, y_val, _ = load_split("val")
 
     if MAX_TRAIN_ROWS and len(X_train) > MAX_TRAIN_ROWS:
         X_train = X_train.sample(n=MAX_TRAIN_ROWS, random_state=42)
@@ -52,7 +50,7 @@ def load_data():
     print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud")
     neg, pos = (y_train == 0).sum(), (y_train == 1).sum()
     print(f"normal : fraud = {neg / pos:.0f} : 1   → 'balanced' makes fraud count ~{neg / pos:.0f}x")
-    return X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test
+    return X_train, y_train, X_val, y_val
 
 
 # ---------------------------------------------------------------------------
@@ -106,17 +104,15 @@ def train_and_tune(X_train, y_train, X_val, y_val):
 # ---------------------------------------------------------------------------
 def main():
     print("Loading splits...")
-    X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test = load_data()
+    X_train, y_train, X_val, y_val = load_data()
 
     print("Training and tuning...")
     model = train_and_tune(X_train, y_train, X_val, y_val)
 
-    evaluate(MODEL_NAME, "val", y_val, model.predict_proba(X_val)[:, 1], meta_val)
-    evaluate(MODEL_NAME, "test", y_test, model.predict_proba(X_test)[:, 1], meta_test)
-
     MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump(model, MODEL_DIR / f"{MODEL_NAME}.joblib")
     print(f"\nSaved model to {MODEL_DIR / MODEL_NAME}.joblib")
+    print(f"Score it with: python evaluate_models.py {MODEL_NAME}")
 
 
 if __name__ == "__main__":

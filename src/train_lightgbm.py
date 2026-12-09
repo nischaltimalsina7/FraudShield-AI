@@ -5,7 +5,7 @@ Same structure as train_logistic.py:
     1. load the same splits          (prepare_data.load_split)
     2. prepare features for this model  (nothing needed - see below)
     3. train on train, tune on val
-    4. score val and test             (evaluate.evaluate)
+    4. (scoring is separate: python evaluate_models.py)
     5. save the model                 (models/)
 
 Run from the project folder:
@@ -23,7 +23,6 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from sklearn.metrics import average_precision_score
 
-from Prepare_data.evaluate import evaluate
 from Prepare_data.prepare_data import load_split
 
 MODEL_NAME = "lightgbm"
@@ -67,15 +66,14 @@ EARLY_STOPPING_ROUNDS = 100      # stop if validation PR-AUC hasn't improved for
 # ---------------------------------------------------------------------------
 def load_data():
     X_train, y_train, _ = load_split("train")
-    X_val, y_val, meta_val = load_split("val")
-    X_test, y_test, meta_test = load_split("test")
+    X_val, y_val, _ = load_split("val")
 
     if MAX_TRAIN_ROWS and len(X_train) > MAX_TRAIN_ROWS:
         X_train = X_train.sample(n=MAX_TRAIN_ROWS, random_state=42)
         y_train = y_train.loc[X_train.index]
 
     print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud")
-    return X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test
+    return X_train, y_train, X_val, y_val
 
 
 # ---------------------------------------------------------------------------
@@ -134,18 +132,16 @@ def save_feature_importance(model, feature_names):
 # ---------------------------------------------------------------------------
 def main():
     print("Loading splits...")
-    X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test = load_data()
+    X_train, y_train, X_val, y_val = load_data()
 
     print("Training and tuning...")
     model = train_and_tune(X_train, y_train, X_val, y_val)
     save_feature_importance(model, X_train.columns)
 
-    evaluate(MODEL_NAME, "val", y_val, model.predict_proba(X_val)[:, 1], meta_val)
-    evaluate(MODEL_NAME, "test", y_test, model.predict_proba(X_test)[:, 1], meta_test)
-
     MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump(model, MODEL_DIR / f"{MODEL_NAME}.joblib")
     print(f"\nSaved model to {MODEL_DIR / MODEL_NAME}.joblib")
+    print(f"Score it with: python evaluate_models.py {MODEL_NAME}")
 
 
 if __name__ == "__main__":

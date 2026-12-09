@@ -5,7 +5,7 @@ Same structure as train_lightgbm.py:
     1. load the same splits             (prepare_data.load_split)
     2. prepare features for this model  (category columns -> numbers)
     3. train on train, tune on val
-    4. score val and test               (evaluate.evaluate)
+    4. (scoring is separate: python evaluate_models.py)
     5. save the model                   (models/)
 
 How it works: hundreds of decision trees, each trained on a random sample of rows
@@ -33,7 +33,6 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import average_precision_score
 
-from Prepare_data.evaluate import evaluate
 from Prepare_data.prepare_data import load_split
 
 MODEL_NAME = "random_forest"
@@ -41,7 +40,7 @@ MODEL_DIR = Path("models")
 RESULTS_DIR = Path("results")
 
 # Random Forest is memory-heavy. 2M rows works on most laptops; try None (all 7.2M) at the end.
-MAX_TRAIN_ROWS = 2_000_000
+MAX_TRAIN_ROWS = 500000
 
 # ---------------------------------------------------------------------------
 # Settings to try (each dict = one training run). Best one on validation wins.
@@ -53,6 +52,7 @@ PARAM_GRID = [
     {"min_samples_leaf": 5},                         # control
     {"min_samples_leaf": 5, "max_features": 0.3},    # ~15 features per split
     {"min_samples_leaf": 5, "max_features": 0.5},    # ~25 features per split
+    {"min_samples_leaf": 5, "max_features": 0.5, "class_weight": None},  # no fraud up-weighting (won in a quick test)
 ]
 
 # Settings shared by every run
@@ -62,7 +62,7 @@ BASE_PARAMS = {
     "min_samples_leaf": 1,
     "max_features": "sqrt",                  # features considered at each split ("sqrt", 0.3, 0.5)
     "class_weight": "balanced_subsample",    # fraud weight recomputed inside each tree's sample
-    "max_samples": 0.2,                      # each tree trains on 20% of the rows (big speed lever)
+    "max_samples": 0.5,                      # each tree trains on 50% of the rows (None = all: +PR-AUC, ~2x slower)
     "n_jobs": -1,                            # use all CPU cores
     "random_state": 42,
 }
@@ -76,34 +76,50 @@ TRAIN_CHECK_ROWS = 300_000
 # ---------------------------------------------------------------------------
 def load_data():
     X_train, y_train, _ = load_split("train")
-    X_val, y_val, meta_val = load_split("val")
-    X_test, y_test, meta_test = load_split("test")
+    X_val, y_val, _ = load_split("val")
 
     if MAX_TRAIN_ROWS and len(X_train) > MAX_TRAIN_ROWS:
         X_train = X_train.sample(n=MAX_TRAIN_ROWS, random_state=42)
         y_train = y_train.loc[X_train.index]
 
     print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud")
-    return X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test
+    return X_train, y_train, X_val, y_val
 
 
 # ---------------------------------------------------------------------------
 # Step 2: Model-specific preparation
 # ---------------------------------------------------------------------------
-def encode(X):
-    """scikit-learn's Random Forest can't read text categories, so each category
-    becomes a number (ordinal encoding). This is safe for trees: they can still
-    isolate one category with a couple of splits, and no scaling is needed.
+SMOOTHING = 100   # a category needs ~100 rows before its own fraud rate outweighs the overall rate
 
-    prepare_data.py gave every split the SAME category list, so 'mcc 5411' gets the
-    same number in train, val and test. Missing values become -1.
+
+def fit_rates(X, y):
+    """Fraud rate of every category, learned from TRAIN only (no peeking at val/test).
+
+    Why not ordinal codes (mcc 5411 -> 37)? Those numbers are arbitrary, so a tree
+    needs dozens of 'code < N' splits to group the risky categories. With fraud
+    rates, risky categories sit next to each other and one split separates them.
+    (Tested: val PR-AUC 0.048 -> 0.277 at 500k rows.)
+
+    Rare categories are pulled toward the overall rate so 1 fraud in 2 rows
+    doesn't become a 50% fraud rate.
     """
-    X = X.copy()
+    prior = float(y.mean())
+    rates = {"_prior": prior}
     for col in X.columns:
         if isinstance(X[col].dtype, pd.CategoricalDtype):
-            X[col] = X[col].cat.codes
+            g = y.groupby(X[col], observed=True).agg(["sum", "count"])
+            rates[col] = (g["sum"] + SMOOTHING * prior) / (g["count"] + SMOOTHING)
         elif X[col].dtype == object:
             raise TypeError(f"Column '{col}' is text, not 'category'. Rerun prepare_data.py.")
+    return rates
+
+
+def encode(X, rates):
+    """Swap each category for its train fraud rate. Unseen/missing -> overall rate."""
+    X = X.copy()
+    for col, rate in rates.items():
+        if col != "_prior":
+            X[col] = X[col].map(rate).astype("float64").fillna(rates["_prior"])
     return X.astype("float32")    # halves memory vs float64
 
 
@@ -154,20 +170,20 @@ def save_feature_importance(model, feature_names):
 # ---------------------------------------------------------------------------
 def main():
     print("Loading splits...")
-    X_train, y_train, X_val, y_val, meta_val, X_test, y_test, meta_test = load_data()
-    X_train, X_val, X_test = encode(X_train), encode(X_val), encode(X_test)
+    X_train, y_train, X_val, y_val = load_data()
+    rates = fit_rates(X_train, y_train)
+    X_train, X_val = encode(X_train, rates), encode(X_val, rates)
 
     print("Training and tuning...")
     model = train_and_tune(X_train, y_train, X_val, y_val)
+    model.category_rates_ = rates   # saved inside the .joblib so evaluate_models.py encodes test the same way
     save_feature_importance(model, X_train.columns)
-
-    evaluate(MODEL_NAME, "val", y_val, model.predict_proba(X_val)[:, 1], meta_val)
-    evaluate(MODEL_NAME, "test", y_test, model.predict_proba(X_test)[:, 1], meta_test)
 
     # Forests are big on disk (can be 1 GB+); compress=3 shrinks it. models/ should be in .gitignore.
     MODEL_DIR.mkdir(exist_ok=True)
     joblib.dump(model, MODEL_DIR / f"{MODEL_NAME}.joblib", compress=3)
     print(f"\nSaved model to {MODEL_DIR / MODEL_NAME}.joblib")
+    print(f"Score it with: python evaluate_models.py {MODEL_NAME}")
 
 
 if __name__ == "__main__":
