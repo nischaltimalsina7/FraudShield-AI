@@ -1,0 +1,33 @@
+{
+    "model": "MiniBatch K-Means",
+    "n_clusters": 32,
+    "training_sample": 300000,
+    "threshold": 1.83214271068573,
+    "validation": {
+        "roc_auc": 0.9116700369276218,
+        "average_precision": 0.03256062403729634,
+        "precision": 0.012485774314978552,
+        "recall": 0.7004297114794352
+    },
+    "test": {
+        "transactions": 777339,
+        "fraud_cases": 1360,
+        "roc_auc": 0.9298721612993923,
+        "average_precision": 0.034032610287982434,
+        "precision": 0.014134968683395008,
+        "recall": 0.7948529411764705,
+        "f1_score": 0.02777599342215142,
+        "accuracy": 0.9026486513606032,
+        "confusion_matrix": [
+            [
+                700583,
+                75396
+            ],
+            [
+                279,
+                1081
+            ]
+        ]
+    },
+    "total_runtime_seconds": 31.167564800000036
+}
