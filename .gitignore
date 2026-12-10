@@ -227,5 +227,7 @@ Data
 .idea
 predictions/
 graphify-out
-models
 predictions
+ML
+frontend
+backend
