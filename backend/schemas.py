@@ -78,3 +78,15 @@ class HybridInput(AnomalyInput):
 
     merchant_state: str = Field(min_length=1)
     card_brand: str = Field(min_length=1)
+
+# A real 2019 test transaction, scored by Saul's models
+class AdvancedInput(BaseModel):
+
+    transaction_id: int = Field(ge=0)
+
+
+# Hybrid fields plus the transaction id, so both systems
+# can score the same transaction side by side
+class CombinedInput(HybridInput):
+
+    transaction_id: int = Field(ge=0)

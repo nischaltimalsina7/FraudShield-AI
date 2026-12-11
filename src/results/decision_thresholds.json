@@ -1,0 +1,40 @@
+{
+  "goals": {
+    "deny_min_precision": 0.9,
+    "target_fraud_stopped": 0.85
+  },
+  "thresholds": {
+    "ensemble": {
+      "verify_at": 0.9894856980933507,
+      "deny_at": 0.9953916092752861
+    },
+    "lightgbm": {
+      "verify_at": 0.01597013321574085,
+      "deny_at": 0.19564324447527665
+    },
+    "transformer": {
+      "verify_at": 0.5635808706283569,
+      "deny_at": 0.9435568451881409
+    },
+    "logistic": {
+      "verify_at": 0.9895594325332712,
+      "deny_at": 0.9999533625228348
+    },
+    "random_forest": {
+      "verify_at": 0.25704813762818796,
+      "deny_at": 0.8651886953996052
+    },
+    "kmeans": {
+      "verify_at": 0.805836,
+      "deny_at": Infinity
+    },
+    "isolation_forest": {
+      "verify_at": 0.9288135,
+      "deny_at": Infinity
+    },
+    "lof": {
+      "verify_at": 0.10922,
+      "deny_at": Infinity
+    }
+  }
+}
