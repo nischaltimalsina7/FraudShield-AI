@@ -17,8 +17,15 @@ st.set_page_config(
 API_URL = "http://127.0.0.1:8000"
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_PATH = ROOT / "Data" / "transactions_clean.parquet"
+# The 2019 test split (same rows for both systems). Falls back to the clean file.
+SPLIT_PATH = ROOT / "data" / "splits" / "test.parquet"
+DATA_PATH = (
+    SPLIT_PATH if SPLIT_PATH.exists()
+    else ROOT / "data" / "transactions_clean.parquet"
+)
 RESULTS_PATH = ROOT / "results" / "hybrid_evaluation.json"
+ENSEMBLE_SUMMARY_PATH = ROOT / "src" / "results" / "decision_summary.csv"
+ENSEMBLE_METRICS_PATH = ROOT / "src" / "results" / "metrics_ensemble_test.json"
 
 
 # Required hybrid model features
@@ -49,6 +56,24 @@ MODEL_NAMES = {
     "lightgbm": "LightGBM",
     "isolation_forest": "Isolation Forest",
     "minibatch_kmeans": "MiniBatch K-Means"
+}
+
+
+# Saul's models (47 features, scored on the same transaction by id)
+ENSEMBLE_MODEL_NAMES = {
+    "ensemble": "Ensemble (Transformer + Logistic + LightGBM)",
+    "transformer": "Transformer",
+    "logistic": "Logistic Regression (47 features)",
+    "lightgbm": "LightGBM (47 features)",
+    "random_forest": "Random Forest",
+    "isolation_forest": "Isolation Forest (47 features)",
+    "kmeans": "K-Means (47 features)"
+}
+
+
+SYSTEMS = {
+    "Hybrid": "Hybrid: 4-model majority vote (18 features)",
+    "Ensemble": "Ensemble: Transformer + Logistic + LightGBM (47 features)"
 }
 
 
@@ -193,22 +218,23 @@ def prepare_transaction(row):
         "has_chip": int(row["has_chip"]),
         "card_type": str(row["card_type"]),
         "card_brand": str(row["card_brand"]),
-        "mcc": int(row["mcc"]),
+        "mcc": int(str(row["mcc"])) if str(row["mcc"]).isdigit() else 0,
         "use_chip": str(row["use_chip"]),
         "merchant_state": str(row["merchant_state"]),
         "current_age": float(row["current_age"]),
         "yearly_income": float(row["yearly_income"]),
         "total_debt": float(row["total_debt"]),
         "credit_score": float(row["credit_score"]),
-        "num_credit_cards": int(row["num_credit_cards"])
+        "num_credit_cards": int(row["num_credit_cards"]),
+        "transaction_id": int(row["id"])
     }
 
 
-# Send transaction to the hybrid backend
+# Send transaction to both decision systems
 def analyze_transaction(transaction):
 
     response = requests.post(
-        f"{API_URL}/predict-hybrid",
+        f"{API_URL}/predict-combined",
         json=transaction,
         timeout=30
     )
@@ -218,8 +244,81 @@ def analyze_transaction(transaction):
     return response.json()
 
 
-# Display the final transaction decision
+# Decision banner shared by both systems
+def show_decision_banner(decision, reason):
+
+    if decision == "APPROVE":
+
+        st.success("APPROVE — Transaction approved")
+
+    elif decision == "VERIFY":
+
+        st.warning("VERIFY — Additional verification required")
+
+    else:
+
+        st.error("DENY — Transaction denied")
+
+    st.caption(reason)
+
+
+# Display the ensemble decision
+def show_ensemble_decision(result):
+
+    if "error" in result:
+
+        st.error(f"Ensemble unavailable: {result['error']}")
+
+        return
+
+    show_decision_banner(result["decision"], result["reason"])
+
+    deny_at = (
+        f"{result['deny_at']:.4f}" if result["deny_at"] is not None else "off"
+    )
+
+    st.metric("Ensemble Risk Score", f"{result['risk_score']:.4f}")
+
+    st.caption(
+        f"Verify at {result['verify_at']:.4f} · Deny at {deny_at} "
+        "(chosen on 2018 validation data)"
+    )
+
+
+# Display the decision of the selected system
+def show_system_decision(result, system):
+
+    if system == "Ensemble":
+
+        show_ensemble_decision(result["ensemble"])
+
+    else:
+
+        show_decision(result["hybrid"])
+
+    other = "Hybrid" if system == "Ensemble" else "Ensemble"
+
+    other_decision = system_decision(result, other)
+
+    st.caption(f"{other} system decided: **{other_decision}**")
+
+
+# Pick one system's decision out of a combined result
+def system_decision(result, system):
+
+    part = result["ensemble"] if system == "Ensemble" else result["hybrid"]
+
+    return part.get("decision", "N/A")
+
+
+# Display the hybrid decision
 def show_decision(result):
+
+    if "error" in result:
+
+        st.error(f"Hybrid unavailable: {result['error']}")
+
+        return
 
     decision = result["decision"]
 
@@ -250,26 +349,68 @@ def show_decision(result):
     )
 
 
-# Display individual model predictions
+# Display individual model predictions from both systems
 def show_model_predictions(result):
 
-    st.markdown("**Individual Model Predictions**")
+    hybrid = result.get("hybrid", result)
 
-    for model, name in MODEL_NAMES.items():
+    st.markdown("**Hybrid models (18 features, majority vote)**")
 
-        flagged = result["model_votes"][model]
+    if "error" in hybrid:
 
-        col1, col2 = st.columns([3, 1])
+        st.caption(f"Unavailable: {hybrid['error']}")
+
+    else:
+
+        for model, name in MODEL_NAMES.items():
+
+            flagged = hybrid["model_votes"][model]
+
+            col1, col2 = st.columns([3, 1])
+
+            col1.write(name)
+
+            if flagged:
+
+                col2.markdown(":red[FLAGGED]")
+
+            else:
+
+                col2.markdown(":green[NORMAL]")
+
+    ensemble = result.get("ensemble")
+
+    if ensemble is None:
+
+        return
+
+    st.markdown("**Ensemble models (47 features, own thresholds each)**")
+
+    if "error" in ensemble:
+
+        st.caption(f"Unavailable: {ensemble['error']}")
+
+        return
+
+    colors = {"APPROVE": "green", "VERIFY": "orange", "DENY": "red"}
+
+    for model, name in ENSEMBLE_MODEL_NAMES.items():
+
+        info = ensemble["models"].get(model)
+
+        if info is None:
+
+            continue
+
+        col1, col2, col3 = st.columns([3, 1, 1])
 
         col1.write(name)
 
-        if flagged:
+        col2.write(f"{info['risk_score']:.4f}")
 
-            col2.markdown(":red[FLAGGED]")
+        decision = info["decision"]
 
-        else:
-
-            col2.markdown(":green[NORMAL]")
+        col3.markdown(f":{colors.get(decision, 'gray')}[{decision}]")
 
 
 # Calculate classification metrics
@@ -357,14 +498,90 @@ def load_performance():
             "True Negatives": metrics["true_negative"]
         })
 
-    return pd.DataFrame(rows), evaluation
+    df = pd.DataFrame(rows)
+
+    df.insert(1, "System", "Hybrid")
+
+    df.loc[df["Model"] == "Hybrid System", "System"] = "Hybrid (final)"
+
+    ensemble_rows = load_ensemble_performance()
+
+    if ensemble_rows is not None:
+
+        df = pd.concat([df, ensemble_rows], ignore_index=True)
+
+    return df, evaluation
+
+
+# Load Saul's test results (same 2019 test set as the hybrid)
+def load_ensemble_performance():
+
+    if not ENSEMBLE_SUMMARY_PATH.exists() or not ENSEMBLE_METRICS_PATH.exists():
+
+        return None
+
+    summary = pd.read_csv(ENSEMBLE_SUMMARY_PATH)
+
+    summary = summary[summary["split"] == "test"]
+
+    with open(ENSEMBLE_METRICS_PATH, "r") as file:
+
+        meta = json.load(file)
+
+    total = int(meta["rows"])
+
+    fraud = int(meta["fraud_cases"])
+
+    rows = []
+
+    for _, row in summary.iterrows():
+
+        name = ENSEMBLE_MODEL_NAMES.get(row["model"])
+
+        if name is None:
+
+            continue
+
+        fn = int(row["fraud_approved"])
+
+        tp = fraud - fn
+
+        fp = int(row["real_bothered"])
+
+        tn = total - fraud - fp
+
+        precision = tp / (tp + fp) if tp + fp else None
+
+        recall = tp / fraud
+
+        rows.append({
+            "Model": name,
+            "System": (
+                "Ensemble (final)" if row["model"] == "ensemble"
+                else "Ensemble"
+            ),
+            "Accuracy": (tp + tn) / total,
+            "Precision": precision,
+            "Recall": recall,
+            "F1 Score": (
+                2 * tp / (2 * tp + fp + fn)
+            ),
+            "True Positives": tp,
+            "False Positives": fp,
+            "False Negatives": fn,
+            "True Negatives": tn
+        })
+
+    return pd.DataFrame(rows)
 
 
 # Format and display performance metrics
 def show_performance_table(df):
 
     display = df[
-        ["Model"] + METRIC_COLUMNS
+        ["Model"]
+        + (["System"] if "System" in df.columns else [])
+        + METRIC_COLUMNS
     ].copy()
 
     for col in METRIC_COLUMNS:
@@ -463,6 +680,32 @@ def show_historical_performance():
         f"{hybrid['F1 Score'] * 100:.2f}%"
     )
 
+    ensemble = df[df["System"] == "Ensemble (final)"]
+
+    if not ensemble.empty:
+
+        ensemble = ensemble.iloc[0]
+
+        st.markdown("**Ensemble System Performance (same test set)**")
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Accuracy", f"{ensemble['Accuracy'] * 100:.2f}%")
+
+        col2.metric("Precision", f"{ensemble['Precision'] * 100:.2f}%")
+
+        col3.metric("Recall", f"{ensemble['Recall'] * 100:.2f}%")
+
+        col4.metric("F1 Score", f"{ensemble['F1 Score'] * 100:.2f}%")
+
+        st.caption(
+            f"Hybrid flags {int(hybrid['False Positives']):,} legitimate "
+            f"transactions to catch {int(hybrid['True Positives']):,} fraud. "
+            f"Ensemble flags {int(ensemble['False Positives']):,} to catch "
+            f"{int(ensemble['True Positives']):,}. "
+            "Flagged means VERIFY or DENY."
+        )
+
     st.markdown("**Individual Model Comparison**")
 
     show_performance_table(df)
@@ -475,7 +718,7 @@ def show_historical_performance():
 
     chart = df.set_index("Model")[[metric]] * 100
 
-    st.bar_chart(chart)
+    st.bar_chart(chart, horizontal=True)
 
     st.caption(
         "Chart values are percentages. Accuracy alone "
@@ -573,28 +816,61 @@ def show_live_performance(history):
 
     rows = []
 
-    for key, name in MODEL_NAMES.items():
+    hybrid_ok = all(
+        "error" not in item["Result"]["hybrid"] for item in history
+    )
 
+    ensemble_ok = all(
+        "error" not in item["Result"]["ensemble"] for item in history
+    )
+
+    if hybrid_ok:
+
+        for key, name in MODEL_NAMES.items():
+
+            predicted = [
+                bool(item["Result"]["hybrid"]["model_votes"][key])
+                for item in history
+            ]
+
+            rows.append({
+                "Model": name,
+                "System": "Hybrid",
+                **calculate_metrics(actual, predicted)
+            })
+
+        # Evaluate final hybrid decisions
         predicted = [
-            bool(item["Result"]["model_votes"][key])
+            item["Result"]["hybrid"]["decision"] != "APPROVE"
             for item in history
         ]
 
         rows.append({
-            "Model": name,
+            "Model": "Hybrid System",
+            "System": "Hybrid (final)",
             **calculate_metrics(actual, predicted)
         })
 
-    # Evaluate final hybrid decisions
-    predicted = [
-        item["Decision"] != "APPROVE"
-        for item in history
-    ]
+    if ensemble_ok:
 
-    rows.append({
-        "Model": "Hybrid System",
-        **calculate_metrics(actual, predicted)
-    })
+        for key, name in ENSEMBLE_MODEL_NAMES.items():
+
+            if key not in history[0]["Result"]["ensemble"]["models"]:
+
+                continue
+
+            predicted = [
+                item["Result"]["ensemble"]["models"][key]["decision"] != "APPROVE"
+                for item in history
+            ]
+
+            rows.append({
+                "Model": name,
+                "System": (
+                    "Ensemble (final)" if key == "ensemble" else "Ensemble"
+                ),
+                **calculate_metrics(actual, predicted)
+            })
 
     df = pd.DataFrame(rows)
 
@@ -616,7 +892,7 @@ def show_live_performance(history):
         ["Precision", "Recall", "F1 Score"]
     ] * 100
 
-    st.bar_chart(chart)
+    st.bar_chart(chart, horizontal=True, stack=False)
 
     st.caption(
         "Live metrics update after every processed transaction. "
@@ -793,6 +1069,20 @@ except requests.RequestException:
     st.stop()
 
 
+# Choose which system makes the final decision
+system = st.sidebar.radio(
+    "Decision system",
+    list(SYSTEMS.keys()),
+    format_func=lambda key: SYSTEMS[key],
+    key="decision_system"
+)
+
+st.sidebar.caption(
+    "Both systems score every transaction. This choice only sets "
+    "which one gives the final APPROVE / VERIFY / DENY."
+)
+
+
 # Application navigation
 simulation_tab, performance_tab, manual_tab = st.tabs([
     "Live Transaction Simulation",
@@ -813,8 +1103,9 @@ with simulation_tab:
     st.subheader("Automated Transaction Screening")
 
     st.caption(
-        "Replay historical transactions through four machine "
-        "learning models and the hybrid decision system."
+        "Replay real 2019 test transactions through both systems: "
+        "the 4-model hybrid and the Transformer + Logistic + LightGBM "
+        "ensemble, plus every individual model."
     )
 
     st.caption(
@@ -918,8 +1209,9 @@ with simulation_tab:
                             "Amount": float(row["amount"]),
                             "Card": str(row["card_type"]),
                             "Method": str(row["use_chip"]),
-                            "Merchant": int(row["mcc"]),
-                            "Decision": result["decision"],
+                            "Merchant": str(row["mcc"]),
+                            "Hybrid": system_decision(result, "Hybrid"),
+                            "Ensemble": system_decision(result, "Ensemble"),
                             "Actual": actual,
                             "Result": result
                         })
@@ -944,6 +1236,11 @@ with simulation_tab:
                     st.session_state.screening_running = False
 
                     st.rerun()
+
+            # Final decision comes from the selected system
+            for item in history:
+
+                item["Decision"] = item[system]
 
             # Calculate transaction counters
             approved = sum(
@@ -1038,7 +1335,9 @@ with simulation_tab:
                     f"**Merchant Category:** {current['Merchant']}"
                 )
 
-                show_decision(current["Result"])
+                st.markdown(f"**{system} system decision**")
+
+                show_system_decision(current["Result"], system)
 
             with right:
 
@@ -1108,7 +1407,8 @@ with simulation_tab:
                     "ID",
                     "Amount",
                     "Card",
-                    "Decision",
+                    "Hybrid",
+                    "Ensemble",
                     "Actual"
                 ]
             ].copy()
@@ -1272,6 +1572,109 @@ with manual_tab:
                     st.write(
                         f"**{name}:** :green[NORMAL]"
                     )
+
+        except requests.RequestException as error:
+
+            st.error(str(error))
+
+
+    # Full screening of a real transaction by id (both systems)
+    st.divider()
+
+    st.subheader("Screen a Real 2019 Transaction")
+
+    st.caption(
+        "The supervised models and the ensemble need customer and "
+        "card-history features (time since last purchase, purchases in "
+        "the last 24 hours, new merchant for this card, and so on) that a "
+        "form can't supply. Pick a real test transaction instead and "
+        "every model scores it live."
+    )
+
+    if "lookup_id" not in st.session_state:
+
+        st.session_state.lookup_id = 0
+
+    col1, col2 = st.columns(2)
+
+    for col, label, fraud in [
+        (col1, "🎲 Random fraud case", True),
+        (col2, "🎲 Random legitimate case", False)
+    ]:
+
+        if col.button(label, use_container_width=True, key=f"random_{fraud}"):
+
+            try:
+
+                response = requests.get(
+                    f"{API_URL}/random-test-id",
+                    params={"fraud": fraud},
+                    timeout=60
+                )
+
+                response.raise_for_status()
+
+                st.session_state.lookup_id = response.json()["transaction_id"]
+
+            except requests.RequestException as error:
+
+                st.error(str(error))
+
+    lookup_id = st.number_input(
+        "Transaction ID",
+        min_value=0,
+        step=1,
+        key="lookup_id"
+    )
+
+    if st.button("Screen Transaction", use_container_width=True) and lookup_id:
+
+        try:
+
+            response = requests.post(
+                f"{API_URL}/predict-by-id",
+                json={"transaction_id": int(lookup_id)},
+                timeout=60
+            )
+
+            if response.status_code == 404:
+
+                st.warning(response.json()["detail"])
+
+            else:
+
+                response.raise_for_status()
+
+                result = response.json()
+
+                info = result["transaction"]
+
+                left, right = st.columns(2)
+
+                with left:
+
+                    st.write(
+                        f"**{info['date']}** · ${info['amount']:,.2f} · "
+                        f"{info['card_type']} {info['card_brand']} · "
+                        f"{info['use_chip']} · MCC {info['mcc']} · "
+                        f"{info['merchant_state']}"
+                    )
+
+                    st.markdown(f"**{system} system decision**")
+
+                    show_system_decision(result, system)
+
+                    if info["is_fraud"]:
+
+                        st.markdown(":red[Actual label: FRAUDULENT]")
+
+                    else:
+
+                        st.markdown(":green[Actual label: LEGITIMATE]")
+
+                with right:
+
+                    show_model_predictions(result)
 
         except requests.RequestException as error:
 

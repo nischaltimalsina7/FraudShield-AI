@@ -1,0 +1,37 @@
+{
+  "model": "logistic",
+  "split": "val",
+  "rows": 934599,
+  "fraud_cases": 1629,
+  "roc_auc": 0.9980391393221459,
+  "pr_auc": 0.6902564218467222,
+  "threshold": 0.5,
+  "precision": 0.03705643875552316,
+  "recall": 0.9987722529158993,
+  "f1": 0.07146151312177446,
+  "confusion_matrix": {
+    "tn": 890691,
+    "fp": 42279,
+    "fn": 2,
+    "tp": 1627
+  },
+  "decision_buckets": {
+    "approve": {
+      "transactions": 909428,
+      "fraud": 25,
+      "real_customers": 909403
+    },
+    "verify": {
+      "transactions": 11978,
+      "fraud": 41,
+      "real_customers": 11937
+    },
+    "deny": {
+      "transactions": 13193,
+      "fraud": 1563,
+      "real_customers": 11630
+    }
+  },
+  "real_flagged_to_catch_85pct": 2470,
+  "recall_at_90pct_precision": 0.4088397790055249
+}

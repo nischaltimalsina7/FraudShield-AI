@@ -1,0 +1,37 @@
+{
+  "model": "ensemble",
+  "split": "test",
+  "rows": 777339,
+  "fraud_cases": 1360,
+  "roc_auc": 0.9990951847317275,
+  "pr_auc": 0.8598393880159316,
+  "threshold": 0.5,
+  "precision": 0.004557106237539163,
+  "recall": 1.0,
+  "f1": 0.00907286645874681,
+  "confusion_matrix": {
+    "tn": 478904,
+    "fp": 297075,
+    "fn": 0,
+    "tp": 1360
+  },
+  "decision_buckets": {
+    "approve": {
+      "transactions": 710202,
+      "fraud": 0,
+      "real_customers": 710202
+    },
+    "verify": {
+      "transactions": 43235,
+      "fraud": 6,
+      "real_customers": 43229
+    },
+    "deny": {
+      "transactions": 23902,
+      "fraud": 1354,
+      "real_customers": 22548
+    }
+  },
+  "real_flagged_to_catch_85pct": 496,
+  "recall_at_90pct_precision": 0.6764705882352942
+}
