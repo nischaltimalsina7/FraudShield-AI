@@ -25,7 +25,7 @@ from train_clustering import TIME_TRENDING
 MODEL_NAME = "isolation_forest"
 MODEL_DIR = Path("models")
 
-FIT_ROWS = 500000
+FIT_ROWS = 2000000
 
 # max_samples = how many transactions each tree sees.
 # Small = each tree only sees a rough outline, which is often enough to spot outliers.

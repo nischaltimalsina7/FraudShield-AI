@@ -8,7 +8,8 @@ predictions/ files the train scripts used to write.
 Run from src/ (after training):
     python evaluate_models.py                       all saved models
     python evaluate_models.py lightgbm transformer  just these
-Then, if lightgbm/transformer changed:  python make_ensemble.py
+    python evaluate_models.py ensemble              just re-blend the saved predictions
+"ensemble" runs last and uses whatever transformer/logistic/lightgbm predictions are saved.
 """
 
 import importlib
@@ -90,14 +91,23 @@ SCORERS = {
 }
 FILES = {"transformer": "transformer.pt"}
 
-def main():
-    names = sys.argv[1:] or [m for m in SCORERS if (MODEL_DIR / FILES.get(m, f"{m}.joblib")).exists()]
-    unknown = set(names) - set(SCORERS)
-    if unknown:
-        raise SystemExit(f"Unknown model(s): {', '.join(unknown)}. Choose from: {', '.join(SCORERS)}")
+# The ensemble has no model of its own: it blends the OTHER models' saved
+# predictions, so it runs last, after they've been rescored.
+POST_STEPS = {"ensemble"}
 
-    print("Loading val + test...")
-    splits = {s: load_split(s) for s in ["val", "test"]}
+def main():
+    names = sys.argv[1:] or [m for m in SCORERS if (MODEL_DIR / FILES.get(m, f"{m}.joblib")).exists()] + ["ensemble"]
+    unknown = set(names) - set(SCORERS) - POST_STEPS
+    if unknown:
+        raise SystemExit(f"Unknown model(s): {', '.join(unknown)}. Choose from: {', '.join([*SCORERS, *POST_STEPS])}")
+
+    run_ensemble = "ensemble" in names
+    names = [n for n in names if n not in POST_STEPS]
+
+    splits = {}
+    if names:
+        print("Loading val + test...")
+        splits = {s: load_split(s) for s in ["val", "test"]}
 
     for name in names:
         for split, (X, y, meta) in splits.items():
@@ -105,6 +115,11 @@ def main():
             evaluate(name, split, y, scores, meta)
             if name in ("isolation_forest", "lof"):
                 importlib.import_module("train_isolation-forest").fraud_in_most_unusual(y, scores)
+
+    if run_ensemble:
+        import make_ensemble
+        print("\n===== ensemble (blend of saved predictions) =====")
+        make_ensemble.main()
 
 
 if __name__ == "__main__":

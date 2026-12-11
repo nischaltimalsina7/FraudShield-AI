@@ -31,7 +31,12 @@ MODEL_DIR = Path("models")
 # 50k is minutes, not hours. Raise it if the val PR-AUC keeps climbing with size.
 FIT_ROWS = 50_000
 TUNE_ROWS = 200_000          # val sample used to pick K (full val is ~935k rows)
-K_VALUES = [5, 10, 20]
+# The old grid (5, 10, 20) is far too local here. Fraud isn't a few lone points:
+# it comes in bursts that look alike (same card, same kind of merchant, minutes
+# apart), so a fraud row's 10 nearest neighbors are often OTHER fraud rows and it
+# looks perfectly "normal" to LOF. K has to be bigger than those little fraud
+# groups before LOF can see them as odd. Bigger K = slower scoring.
+K_VALUES = [20, 50, 100, 200]
 
 
 def load_data():

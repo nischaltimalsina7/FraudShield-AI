@@ -80,12 +80,37 @@ def evaluate(model_name, split, y_true, y_prob, meta=None, threshold=0.5):
         "f1": float(f1_score(y_true, y_pred, zero_division=0)),
         "confusion_matrix": {"tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp)},
         "decision_buckets": buckets,
+        # Same yardstick for every model (see _operating_points)
+        **_operating_points(y_true, y_prob),
     }
 
     _print_summary(metrics)
     _save(metrics, y_true, y_prob, meta)
     _plot_curves(model_name, split, y_true, y_prob)
     return metrics
+
+
+def _operating_points(y_true, y_prob, catch=0.85, min_precision=0.90):
+    """Two numbers that mean the same thing for every model, whatever its score scale.
+
+    The fixed 0.5 / 0.75 / 0.9 cutoffs are NOT comparable: LightGBM's scores sit low,
+    Logistic Regression's (class_weight=balanced) sit high, so the same cutoff means
+    something different for each. These instead ask the business questions directly:
+      - to catch 85% of fraud, how many real customers get flagged?
+      - while staying >= 90% precise, how much fraud can be flagged?
+    Reported on whatever split you pass in (like PR-AUC). The thresholds you actually
+    USE must still come from validation: that's decision.py's job.
+    """
+    order = np.argsort(-y_prob, kind="stable")
+    caught = np.cumsum(y_true[order])
+    flagged = np.arange(1, len(order) + 1)
+    total = max(int(y_true.sum()), 1)
+    k = int(np.searchsorted(caught, np.ceil(catch * total)))      # rows needed to reach the target
+    precise = np.where(caught / flagged >= min_precision)[0]
+    return {
+        f"real_flagged_to_catch_{int(catch * 100)}pct": int(flagged[k] - caught[k]) if k < len(order) else None,
+        f"recall_at_{int(min_precision * 100)}pct_precision": float(caught[precise.max()] / total) if len(precise) else 0.0,
+    }
 
 
 def _print_summary(m):
@@ -97,7 +122,11 @@ def _print_summary(m):
           f"recall {m['recall']:.3f}   F1 {m['f1']:.3f}")
     print(f"  caught fraud (TP): {cm['tp']:,}    missed fraud (FN): {cm['fn']:,}")
     print(f"  false alarms (FP): {cm['fp']:,}    correct normal (TN): {cm['tn']:,}")
-    print(f"Decision buckets (verify >= {VERIFY_AT}, deny >= {DENY_AT}):")
+    print(f"Comparable across models:  real customers flagged to catch 85% of fraud: "
+          f"{m['real_flagged_to_catch_85pct']:,}   fraud caught at >= 90% precision: "
+          f"{m['recall_at_90pct_precision']:.1%}")
+    print(f"Decision buckets (fixed verify >= {VERIFY_AT}, deny >= {DENY_AT}; NOT comparable across "
+          f"models, real thresholds come from decision.py):")
     for name, b in m["decision_buckets"].items():
         print(f"  {name:<8} {b['transactions']:>10,} transactions   "
               f"{b['fraud']:>7,} fraud   {b['real_customers']:>10,} real customers")

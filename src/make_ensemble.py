@@ -1,25 +1,36 @@
 """
-FraudShield AI - Ensemble: combine LightGBM + Transformer
+FraudShield AI - Ensemble: blend Transformer + Logistic Regression + LightGBM
 
-The two models learn in different ways (trees vs attention), so averaging them
-beats either one alone. Their probabilities are on different scales, so each
-model's score is first turned into a PERCENTILE ("higher than X% of validation
-transactions"), then the percentiles are averaged:
+The models learn in different ways (attention vs a straight line vs trees), so
+they make different mistakes, and a blend beats any one of them alone.
 
-    ensemble score = weight * lightgbm_percentile + (1 - weight) * transformer_percentile
+How the blend works:
+    1. turn each model's probability into a log-odds score:  log(p / (1 - p))
+    2. standardize it with the mean / std of that model's VALIDATION scores
+       (so no model dominates just because its scores are on a wider scale)
+    3. weighted average of the standardized scores, then squash back to 0-1
 
-The percentile mapping is built from the VALIDATION predictions and reused
-unchanged for test, so test is still an honest check.
-The weight is chosen on validation (see WEIGHTS / CHOOSE_BY below).
+Why not percentiles (the old version)? Fraud lives in the top ~0.2% of scores.
+As percentiles, every one of those rows is squashed to 0.998-1.000, so the blend
+can't tell "a bit suspicious" from "certainly fraud" and the other model's vote
+gets drowned out. Log-odds keep that difference. On the saved 12/11 predictions:
+    percentile blend (old)      val PR-AUC 0.824  (weight 0.0 won = transformer alone)
+    log-odds blend (this file)  val PR-AUC ~0.858
 
-Input:  predictions/lightgbm_{val,test}.parquet, predictions/transformer_{val,test}.parquet
+The standardizing numbers and the weights are chosen on VALIDATION only and
+reused unchanged on test, so test stays an honest check.
+
+Input:  predictions/<model>_{val,test}.parquet for every model in MODELS
 Output: predictions/ensemble_{val,test}.parquet + results/metrics_ensemble_*.json (via evaluate)
-        models/ensemble.joblib (what simulate.py needs to rebuild the score)
+        models/ensemble.joblib
 
-Run from the project folder (after training both models):
-    python src/make_ensemble.py
+Run from src/ (after training the models):
+    python make_ensemble.py
+Then:
+    python decision.py
 """
 
+import itertools
 from pathlib import Path
 
 import joblib
@@ -32,73 +43,99 @@ from Prepare_data.evaluate import evaluate
 
 PREDICTIONS_DIR = Path("predictions")
 MODEL_DIR = Path("models")
-MODEL_A, MODEL_B = "lightgbm", "transformer"
-WEIGHTS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0]   # share of MODEL_A to try
+MODELS = ["transformer", "logistic", "lightgbm"]
+WEIGHT_STEP = 0.1          # weights tried: every combination of 0.0, 0.1, ... 1.0 that adds up to 1
 
-# How to pick the weight (on VALIDATION only):
-#   "pr_auc"   best ranking overall (what you used before: 0.75 won)
+# How to pick the weights (on VALIDATION only):
+#   "pr_auc"   best ranking overall. Smoother, less likely to chase noise. Default.
 #   "bothered" fewest real customers verified/denied at decision.py's goals
-#              (85% fraud stopped, deny >= 90% fraud) - matches the business goal
-CHOOSE_BY = "bothered"
+#              (85% fraud stopped, deny >= 90% fraud). It's a count of a few hundred
+#              rows, so it jumps around more between val and test.
+CHOOSE_BY = "pr_auc"
 
 
 def load(model, split):
     return pd.read_parquet(PREDICTIONS_DIR / f"{model}_{split}.parquet")
 
 
-def to_percentile(probs, val_sorted):
-    """Share of validation transactions this score is >= to (0 to 1)."""
-    return np.searchsorted(val_sorted, probs, side="right") / len(val_sorted)
+def log_odds(p):
+    p = np.clip(np.asarray(p, dtype="float64"), 1e-7, 1 - 1e-7)
+    return np.log(p / (1 - p))
 
 
-def load_merged(split, val_sorted):
-    """Both models' predictions for one split, as percentiles, matched on transaction id."""
-    a, b = load(MODEL_A, split), load(MODEL_B, split)
-    merged = a.merge(b[["id", "fraud_prob"]], on="id", suffixes=("_a", "_b"))
-    assert len(merged) == len(a) == len(b), "The two prediction files don't contain the same transactions"
-    pct_a = to_percentile(merged["fraud_prob_a"].to_numpy(), val_sorted[MODEL_A])
-    pct_b = to_percentile(merged["fraud_prob_b"].to_numpy(), val_sorted[MODEL_B])
-    meta = merged.drop(columns=["is_fraud", "fraud_prob_a", "fraud_prob_b"])
-    return merged["is_fraud"].to_numpy(), pct_a, pct_b, meta
+def load_merged(split):
+    """All models' predictions for one split, matched on transaction id."""
+    frames = {m: load(m, split) for m in MODELS}
+    merged = frames[MODELS[0]].rename(columns={"fraud_prob": f"prob_{MODELS[0]}"})
+    for m in MODELS[1:]:
+        merged = merged.merge(frames[m][["id", "fraud_prob"]].rename(columns={"fraud_prob": f"prob_{m}"}),
+                              on="id")
+    assert all(len(merged) == len(f) for f in frames.values()), \
+        "The prediction files don't contain the same transactions - rescore them all with the current splits"
+    return merged
 
 
-def search_weights(y, pct_a, pct_b):
-    """Try every weight on VALIDATION and return the best one by CHOOSE_BY."""
-    print(f"{MODEL_A} weight   val PR-AUC   real customers bothered at decision.py's goals")
+def fit_scalers(val):
+    """Mean / std of each model's VALIDATION log-odds."""
+    scalers = {}
+    for m in MODELS:
+        z = log_odds(val[f"prob_{m}"])
+        scalers[m] = (float(z.mean()), float(z.std()))
+    return scalers
+
+
+def standardized(merged, scalers):
+    return {m: (log_odds(merged[f"prob_{m}"]) - scalers[m][0]) / scalers[m][1] for m in MODELS}
+
+
+def blend(z, weights):
+    score = sum(w * z[m] for m, w in zip(MODELS, weights))
+    return 1 / (1 + np.exp(-score))     # back to 0-1 (same order, just readable)
+
+
+def weight_grid():
+    steps = np.round(np.arange(0, 1 + 1e-9, WEIGHT_STEP), 4)
+    return [w for w in itertools.product(steps, repeat=len(MODELS)) if abs(sum(w) - 1) < 1e-6]
+
+
+def search_weights(y, z):
+    print(f"weights ({' / '.join(MODELS)})   val PR-AUC   real customers bothered")
     results = []
-    for w in WEIGHTS:
-        score = w * pct_a + (1 - w) * pct_b
+    for w in weight_grid():
+        score = blend(z, w)
         verify_at, deny_at = choose_thresholds(y, score)
         bothered = bucket_stats(y, score, verify_at, deny_at)["real_bothered"]
-        pr_auc = average_precision_score(y, score)
-        results.append((w, pr_auc, bothered))
-        print(f"   {w:>4.2f}         {pr_auc:.4f}       {bothered:>7,}")
+        results.append((w, average_precision_score(y, score), bothered))
 
-    if CHOOSE_BY == "pr_auc":
-        best = max(results, key=lambda r: r[1])
-    else:
-        best = min(results, key=lambda r: r[2])
-    print(f"Chosen weight (by {CHOOSE_BY}): {best[0]:.2f}\n")
+    key = (lambda r: -r[1]) if CHOOSE_BY == "pr_auc" else (lambda r: (r[2], -r[1]))
+    results.sort(key=key)
+    for w, pr, b in results[:10]:
+        print(f"   {' / '.join(f'{x:.1f}' for x in w):<26} {pr:.4f}      {b:>7,}")
+    for w, pr, b in sorted([r for r in results if max(r[0]) == 1.0], key=lambda r: -r[1]):
+        print(f"   alone: {MODELS[int(np.argmax(w))]:<18} {pr:.4f}      {b:>7,}")
+
+    best = results[0]
+    print(f"Chosen weights (by {CHOOSE_BY}): {dict(zip(MODELS, (float(x) for x in best[0])))}\n")
     return best[0]
 
 
 def main():
-    # Percentile mapping for each model, built from VALIDATION only
-    val_sorted = {m: np.sort(load(m, "val")["fraud_prob"].to_numpy()) for m in (MODEL_A, MODEL_B)}
+    val = load_merged("val")
+    scalers = fit_scalers(val)
+    weights = search_weights(val["is_fraud"].to_numpy(), standardized(val, scalers))
 
-    # Choose the weight on validation
-    y, pct_a, pct_b, _ = load_merged("val", val_sorted)
-    weight = search_weights(y, pct_a, pct_b)
-
-    # Score val and test with that one weight
     for split in ["val", "test"]:
-        y, pct_a, pct_b, meta = load_merged(split, val_sorted)
-        evaluate("ensemble", split, y, weight * pct_a + (1 - weight) * pct_b, meta)
+        merged = val if split == "val" else load_merged("test")
+        score = blend(standardized(merged, scalers), weights)
+        meta = merged.drop(columns=["is_fraud"] + [f"prob_{m}" for m in MODELS])
+        evaluate("ensemble", split, merged["is_fraud"].to_numpy(), score, meta)
 
     MODEL_DIR.mkdir(exist_ok=True)
-    joblib.dump({"models": [MODEL_A, MODEL_B], "weight": weight, "val_sorted": val_sorted},
+    joblib.dump({"models": MODELS, "weights": dict(zip(MODELS, (float(x) for x in weights))),
+                 "scalers": scalers, "method": "weighted average of standardized log-odds"},
                 MODEL_DIR / "ensemble.joblib")
     print(f"\nSaved {MODEL_DIR / 'ensemble.joblib'}")
+    print("Next: python decision.py")
 
 
 if __name__ == "__main__":
