@@ -1081,7 +1081,46 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
   verify       24,170 transactions       119 fraud       24,051 real customers
   deny          2,569 transactions     1,239 fraud        1,330 real customers
 ```
+```text
+device: cpu
+Loading splits...
+train subset: 2,010,343 rows, 10,343 fraud (normal : fraud = 193 : 1)
+Preparing features...
+47 numeric + 6 categorical tokens + 1 [CLS]
+Training and tuning...
+    epoch  1  train loss 0.0183  val PR-AUC 0.6651  (1408s)
+    epoch  2  train loss 0.0074  val PR-AUC 0.6478  (1713s)
+    epoch  3  train loss 0.0065  val PR-AUC 0.6254  (1912s)
+    epoch  4  train loss 0.0059  val PR-AUC 0.8243  (1546s)
+    epoch  5  train loss 0.0057  val PR-AUC 0.5908  (1356s)
+    epoch  6  train loss 0.0055  val PR-AUC 0.4892  (1280s)
+    epoch  7  train loss 0.0054  val PR-AUC 0.3611  (1276s)
+  -> best epoch 4, validation PR-AUC = 0.8243
 
+Saved model to models\transformer.pt (+ _preprocessor.joblib)
+
+===== transformer on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9986   PR-AUC: 0.8243
+At threshold 0.5:  precision 0.610   recall 0.866   F1 0.716
+  caught fraud (TP): 1,411    missed fraud (FN): 218
+  false alarms (FP): 902    correct normal (TN): 932,068
+Decision buckets (verify >= 0.75, deny >= 0.9):
+  approve     932,921 transactions       339 fraud      932,582 real customers
+  verify          409 transactions       189 fraud          220 real customers
+  deny          1,269 transactions     1,101 fraud          168 real customers
+
+===== transformer on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9987   PR-AUC: 0.8366
+At threshold 0.5:  precision 0.591   recall 0.878   F1 0.707
+  caught fraud (TP): 1,194    missed fraud (FN): 166
+  false alarms (FP): 825    correct normal (TN): 775,154
+Decision buckets (verify >= 0.75, deny >= 0.9):
+  approve     775,938 transactions       281 fraud      775,657 real customers
+  verify          384 transactions       193 fraud          191 real customers
+  deny          1,017 transactions       886 fraud          131 real customers
+```
 ## Random Forest
 
 ### min_samples_leaf = 1

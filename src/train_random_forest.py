@@ -49,10 +49,7 @@ MAX_TRAIN_ROWS = 500000
 # min_samples_leaf  smallest group a leaf can hold (like LightGBM's min_child_samples).
 #                   Small = can learn rare fraud patterns, large = less overfitting.
 PARAM_GRID = [
-    {"min_samples_leaf": 5},                         # control
-    {"min_samples_leaf": 5, "max_features": 0.3},    # ~15 features per split
-    {"min_samples_leaf": 5, "max_features": 0.5},    # ~25 features per split
-    {"min_samples_leaf": 5, "max_features": 0.5, "class_weight": None},  # no fraud up-weighting (won in a quick test)
+    {"min_samples_leaf": 5, "max_features": 0.5, "class_weight": None}
 ]
 
 # Settings shared by every run
