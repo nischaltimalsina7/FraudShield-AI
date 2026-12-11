@@ -842,6 +842,28 @@ approve     777,328 transactions     1,350 fraud      775,978 real customers
 verify           11 transactions        10 fraud            1 real customers
 deny              0 transactions         0 fraud            0 real customers
 ```
+```text
+Loading splits...
+train: 7,203,025 rows, 10,343 fraud
+Training and tuning...
+{'num_leaves': 31, 'min_child_samples': 50, 'min_data_per_group': 20, 'cat_smooth': 1}  trees used:  146   validation PR-AUC = 0.7635
+Best: {'num_leaves': 31, 'min_child_samples': 50, 'min_data_per_group': 20, 'cat_smooth': 1}
+
+Top 10 features:
+mcc                       482023.551482
+online_x_amount           212129.948955
+amount_last_24h           116054.276509
+new_merchant_for_card     114805.762531
+seconds_since_last_txn     67471.867296
+merchant_state             63473.039171
+hour                       38695.513458
+amount                     31712.621279
+card_txn_count_so_far      26187.251526
+is_online                  25830.335114
+
+Saved model to models\lightgbm.joblib
+Score it with: python evaluate_models.py lightgbm
+```
 
 ## Logistic Regression at full scale (~30 mins)
 
