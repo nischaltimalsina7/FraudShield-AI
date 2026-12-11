@@ -30,7 +30,7 @@ PREDICTIONS_DIR = Path("predictions")
 RESULTS_DIR = Path("results")
 
 # Models to compare (skipped if their prediction files don't exist yet)
-MODELS = ["ensemble", "lightgbm", "transformer", "logistic", "random_forest", "kmeans", "isolation_forest"]
+MODELS = ["ensemble", "lightgbm", "transformer", "logistic", "random_forest", "kmeans", "isolation_forest", "lof"]
 
 # ---------------------------------------------------------------------------
 # Business goals - change these to change the trade-off

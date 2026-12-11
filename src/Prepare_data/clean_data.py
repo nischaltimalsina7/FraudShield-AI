@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-DATA_DIR = Path(__file__).resolve().parents[2] / "Data"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 OUTPUT_FILE = DATA_DIR / "transactions_clean.parquet"
 SAMPLE_FILE = DATA_DIR / "transactions_clean_sample.parquet"
 

@@ -38,7 +38,7 @@ SEED = 42
 # ---------------------------------------------------------------------------
 # Keep ALL training fraud + this many random normal transactions.
 # (7.2M rows per epoch is too slow; fewer normal rows also helps with imbalance.)
-NORMAL_ROWS = 500_000
+NORMAL_ROWS = 2000000
 
 # ---------------------------------------------------------------------------
 # Settings (one training run). These won an earlier grid search against

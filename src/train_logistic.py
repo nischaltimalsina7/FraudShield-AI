@@ -28,11 +28,17 @@ from itertools import product
 MODEL_NAME = "logistic"
 MODEL_DIR = Path(__file__).resolve().parent / "models"
 
-# Set to a number (e.g. 2_000_000) to train on a random subset if memory runs out
-MAX_TRAIN_ROWS = 2000000
+# Keep ALL training fraud + this many random normal transactions.
+# The old MAX_TRAIN_ROWS = 2M random rows kept only ~2,850 of the 10,343 fraud cases
+# (28%). Fraud is the rare class, so throwing away 72% of it threw away most of what
+# the model could learn. Normal rows are cheap to drop, fraud rows are not.
+# class_weight="balanced" re-balances anyway, so the sampling ratio doesn't skew it.
+NORMAL_ROWS = 2_000_000
+SEED = 42
 
-# Settings to try. C controls how simple the model is (smaller = simpler).
-C_VALUES = [250.0]
+# Settings to try. alpha = regularization strength (bigger = simpler model).
+# sklearn 1.10 deprecated C; alpha = 1 / C, so your old C=250 is alpha=0.004.
+ALPHA_VALUES = [0.004]
 CLASS_WEIGHTS = ["balanced"]
 
 
@@ -43,20 +49,23 @@ def load_data():
     X_train, y_train, _ = load_split("train")
     X_val, y_val, _ = load_split("val")
 
-    if MAX_TRAIN_ROWS and len(X_train) > MAX_TRAIN_ROWS:
-        X_train = X_train.sample(n=MAX_TRAIN_ROWS, random_state=42)
-        y_train = y_train.loc[X_train.index]
+    fraud_idx = y_train.index[y_train == 1]
+    normal_idx = y_train.index[y_train == 0]
+    if NORMAL_ROWS and len(normal_idx) > NORMAL_ROWS:
+        normal_idx = normal_idx.to_series().sample(n=NORMAL_ROWS, random_state=SEED).index
+    keep = fraud_idx.union(normal_idx)
+    X_train, y_train = X_train.loc[keep], y_train.loc[keep]
 
-    print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud")
+    print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud (all of it)")
     neg, pos = (y_train == 0).sum(), (y_train == 1).sum()
-    print(f"normal : fraud = {neg / pos:.0f} : 1   → 'balanced' makes fraud count ~{neg / pos:.0f}x")
+    print(f"normal : fraud = {neg / pos:.0f} : 1   -> 'balanced' makes fraud count ~{neg / pos:.0f}x")
     return X_train, y_train, X_val, y_val
 
 
 # ---------------------------------------------------------------------------
 # Step 2: Model-specific preparation
 # ---------------------------------------------------------------------------
-def build_model(numeric_cols, categorical_cols, C, class_weight):
+def build_model(numeric_cols, categorical_cols, alpha, class_weight):
     """Logistic Regression needs:
     - numbers SCALED (so a $50,000 income doesn't outweigh a 0/1 flag)
     - categories ONE-HOT encoded (each category becomes its own 0/1 column)
@@ -71,7 +80,7 @@ def build_model(numeric_cols, categorical_cols, C, class_weight):
         ("cat", OneHotEncoder(handle_unknown="ignore", min_frequency=None), categorical_cols), # values to try for min_frequency (10, 100, 1000, 10000).
     ])
     model = LogisticRegression(
-        C=C,
+        alpha=alpha,                # = 1 / C  (C is deprecated in sklearn 1.10)
         class_weight=class_weight,  # fraud is rare, make each fraud case count more
         max_iter=1000,
     )
@@ -86,16 +95,16 @@ def train_and_tune(X_train, y_train, X_val, y_val):
     categorical_cols = X_train.select_dtypes(include="category").columns.tolist()
 
     best_model, best_score, best_params = None, -1, None
-    for C, cw in product(C_VALUES, CLASS_WEIGHTS):
-        model = build_model(numeric_cols, categorical_cols, C, cw)
+    for alpha, cw in product(ALPHA_VALUES, CLASS_WEIGHTS):
+        model = build_model(numeric_cols, categorical_cols, alpha, cw)
         model.fit(X_train, y_train)
         val_prob = model.predict_proba(X_val)[:, 1]
         score = average_precision_score(y_val, val_prob)   # PR-AUC on validation
-        print(f"  C={C:<6} class_weight={cw!s:<16} validation PR-AUC = {score:.4f}")
+        print(f"  alpha={alpha:<8} class_weight={cw!s:<16} validation PR-AUC = {score:.4f}")
         if score > best_score:
-            best_model, best_score, best_params = model, score, (C, cw)
+            best_model, best_score, best_params = model, score, (alpha, cw)
 
-    print(f"Best C = {best_params[0]}, class_weight = {best_params[1]}")
+    print(f"Best alpha = {best_params[0]}, class_weight = {best_params[1]}")
     return best_model
 
 

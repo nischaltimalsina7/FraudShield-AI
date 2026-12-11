@@ -19,7 +19,7 @@ Run from the project folder:
     python src/train_random_forest.py
 
 It's slower than LightGBM. With the defaults below expect roughly 5-20 minutes per
-grid row, depending on your CPU. Lower MAX_TRAIN_ROWS / max_samples while experimenting.
+grid row, depending on your CPU. Lower NORMAL_ROWS / max_samples while experimenting.
 """
 
 import time
@@ -29,6 +29,7 @@ import joblib
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import average_precision_score
@@ -39,8 +40,12 @@ MODEL_NAME = "random_forest"
 MODEL_DIR = Path("models")
 RESULTS_DIR = Path("results")
 
-# Random Forest is memory-heavy. 2M rows works on most laptops; try None (all 7.2M) at the end.
-MAX_TRAIN_ROWS = 500000
+# Keep ALL training fraud + this many random normal transactions.
+# The old MAX_TRAIN_ROWS = 500k random rows kept only ~720 of the 10,343 fraud cases
+# (7%). That's the main reason RF trailed: it barely saw any fraud. Normal rows are
+# cheap to drop, fraud rows are not. Lower this if you run out of RAM.
+NORMAL_ROWS = 1_500_000
+SEED = 42
 
 # ---------------------------------------------------------------------------
 # Settings to try (each dict = one training run). Best one on validation wins.
@@ -48,11 +53,12 @@ MAX_TRAIN_ROWS = 500000
 # ---------------------------------------------------------------------------
 # min_samples_leaf  smallest group a leaf can hold (like LightGBM's min_child_samples).
 #                   Small = can learn rare fraud patterns, large = less overfitting.
+# class_weight None beat "balanced_subsample" in the README runs, keep it.
+# Bigger leaves average more rows, so scores are smoother (fewer ties at the top),
+# which is exactly what PR-AUC rewards.
 PARAM_GRID = [
-    {"min_samples_leaf": 5},                         # control
-    {"min_samples_leaf": 5, "max_features": 0.3},    # ~15 features per split
-    {"min_samples_leaf": 5, "max_features": 0.5},    # ~25 features per split
-    {"min_samples_leaf": 5, "max_features": 0.5, "class_weight": None},  # no fraud up-weighting (won in a quick test)
+    {"min_samples_leaf": 5, "max_features": 0.5, "class_weight": None},
+    {"min_samples_leaf": 20, "max_features": 0.5, "class_weight": None},
 ]
 
 # Settings shared by every run
@@ -78,11 +84,14 @@ def load_data():
     X_train, y_train, _ = load_split("train")
     X_val, y_val, _ = load_split("val")
 
-    if MAX_TRAIN_ROWS and len(X_train) > MAX_TRAIN_ROWS:
-        X_train = X_train.sample(n=MAX_TRAIN_ROWS, random_state=42)
-        y_train = y_train.loc[X_train.index]
+    fraud_idx = y_train.index[y_train == 1]
+    normal_idx = y_train.index[y_train == 0]
+    if NORMAL_ROWS and len(normal_idx) > NORMAL_ROWS:
+        normal_idx = normal_idx.to_series().sample(n=NORMAL_ROWS, random_state=SEED).index
+    keep = fraud_idx.union(normal_idx)
+    X_train, y_train = X_train.loc[keep], y_train.loc[keep]
 
-    print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud")
+    print(f"train: {len(X_train):,} rows, {y_train.sum():,} fraud (all of it)")
     return X_train, y_train, X_val, y_val
 
 
@@ -112,6 +121,23 @@ def fit_rates(X, y):
         elif X[col].dtype == object:
             raise TypeError(f"Column '{col}' is text, not 'category'. Rerun prepare_data.py.")
     return rates
+
+
+def encode_out_of_fold(X, y, n_folds=5):
+    """Encode the TRAINING rows with rates learned from the OTHER folds.
+
+    If a row's own label is part of its category's fraud rate, the forest sees a
+    feature that partly contains the answer, trusts it too much on train, and
+    then does worse on val/test. Splitting train into 5 parts and encoding each
+    part with rates from the other 4 removes that. Val/test still use rates from
+    ALL of train (fit_rates + encode), same as before.
+    """
+    folds = np.random.RandomState(SEED).randint(0, n_folds, size=len(X))
+    parts = []
+    for k in range(n_folds):
+        inside = folds == k
+        parts.append(encode(X[inside], fit_rates(X[~inside], y[~inside])))
+    return pd.concat(parts).loc[X.index]
 
 
 def encode(X, rates):
@@ -171,8 +197,8 @@ def save_feature_importance(model, feature_names):
 def main():
     print("Loading splits...")
     X_train, y_train, X_val, y_val = load_data()
-    rates = fit_rates(X_train, y_train)
-    X_train, X_val = encode(X_train, rates), encode(X_val, rates)
+    rates = fit_rates(X_train, y_train)                 # all of train -> used for val/test
+    X_train, X_val = encode_out_of_fold(X_train, y_train), encode(X_val, rates)
 
     print("Training and tuning...")
     model = train_and_tune(X_train, y_train, X_val, y_val)

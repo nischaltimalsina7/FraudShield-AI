@@ -46,7 +46,7 @@ PARAM_GRID = [
     {"num_leaves": 31, "min_child_samples": 50, "min_data_per_group": 20, "cat_smooth": 1},
 ]
 
-# Settings shared by ever y run
+# Settings shared by every run
 BASE_PARAMS = {
     "n_estimators": 3000,        # maximum trees - early stopping picks the real number
     "learning_rate": 0.05,       # how big each correction step is (smaller = slower but steadier) Try: 0.1, 0.02, 0.05
@@ -57,6 +57,11 @@ BASE_PARAMS = {
     "n_jobs": -1,                # use all CPU cores
     "random_state": 42,
     "verbose": -1,
+    # Only track PR-AUC. Without this LightGBM ALSO tracks binary_logloss, and
+    # early stopping quits as soon as EITHER metric stalls. Log loss stalls early on
+    # rare fraud, so training was being cut off at ~146 trees while PR-AUC was
+    # still climbing. (Checked against LightGBM's early_stopping source.)
+    "metric": "average_precision",
 }
 EARLY_STOPPING_ROUNDS = 100      # stop if validation PR-AUC hasn't improved for 100 trees try 50-200
 

@@ -842,6 +842,28 @@ approve     777,328 transactions     1,350 fraud      775,978 real customers
 verify           11 transactions        10 fraud            1 real customers
 deny              0 transactions         0 fraud            0 real customers
 ```
+```text
+Loading splits...
+train: 7,203,025 rows, 10,343 fraud
+Training and tuning...
+{'num_leaves': 31, 'min_child_samples': 50, 'min_data_per_group': 20, 'cat_smooth': 1}  trees used:  146   validation PR-AUC = 0.7635
+Best: {'num_leaves': 31, 'min_child_samples': 50, 'min_data_per_group': 20, 'cat_smooth': 1}
+
+Top 10 features:
+mcc                       482023.551482
+online_x_amount           212129.948955
+amount_last_24h           116054.276509
+new_merchant_for_card     114805.762531
+seconds_since_last_txn     67471.867296
+merchant_state             63473.039171
+hour                       38695.513458
+amount                     31712.621279
+card_txn_count_so_far      26187.251526
+is_online                  25830.335114
+
+Saved model to models\lightgbm.joblib
+Score it with: python evaluate_models.py lightgbm
+```
 
 ## Logistic Regression at full scale (~30 mins)
 
@@ -1081,7 +1103,46 @@ Decision buckets (verify >= 0.02, deny >= 0.5):
   verify       24,170 transactions       119 fraud       24,051 real customers
   deny          2,569 transactions     1,239 fraud        1,330 real customers
 ```
+```text
+device: cpu
+Loading splits...
+train subset: 2,010,343 rows, 10,343 fraud (normal : fraud = 193 : 1)
+Preparing features...
+47 numeric + 6 categorical tokens + 1 [CLS]
+Training and tuning...
+    epoch  1  train loss 0.0183  val PR-AUC 0.6651  (1408s)
+    epoch  2  train loss 0.0074  val PR-AUC 0.6478  (1713s)
+    epoch  3  train loss 0.0065  val PR-AUC 0.6254  (1912s)
+    epoch  4  train loss 0.0059  val PR-AUC 0.8243  (1546s)
+    epoch  5  train loss 0.0057  val PR-AUC 0.5908  (1356s)
+    epoch  6  train loss 0.0055  val PR-AUC 0.4892  (1280s)
+    epoch  7  train loss 0.0054  val PR-AUC 0.3611  (1276s)
+  -> best epoch 4, validation PR-AUC = 0.8243
 
+Saved model to models\transformer.pt (+ _preprocessor.joblib)
+
+===== transformer on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9986   PR-AUC: 0.8243
+At threshold 0.5:  precision 0.610   recall 0.866   F1 0.716
+  caught fraud (TP): 1,411    missed fraud (FN): 218
+  false alarms (FP): 902    correct normal (TN): 932,068
+Decision buckets (verify >= 0.75, deny >= 0.9):
+  approve     932,921 transactions       339 fraud      932,582 real customers
+  verify          409 transactions       189 fraud          220 real customers
+  deny          1,269 transactions     1,101 fraud          168 real customers
+
+===== transformer on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9987   PR-AUC: 0.8366
+At threshold 0.5:  precision 0.591   recall 0.878   F1 0.707
+  caught fraud (TP): 1,194    missed fraud (FN): 166
+  false alarms (FP): 825    correct normal (TN): 775,154
+Decision buckets (verify >= 0.75, deny >= 0.9):
+  approve     775,938 transactions       281 fraud      775,657 real customers
+  verify          384 transactions       193 fraud          191 real customers
+  deny          1,017 transactions       886 fraud          131 real customers
+```
 ## Random Forest
 
 ### min_samples_leaf = 1
@@ -1322,8 +1383,604 @@ most unusual   5% of transactions contain  34.9% of all fraud
 most unusual  10% of transactions contain  39.9% of all fraud
 ```
 
+### complete Evalute models 
+```text
+Loading val + test...
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9971   PR-AUC: 0.7224
+At threshold 0.5:  precision 0.036   recall 0.987   F1 0.069
+caught fraud (TP): 1,608    missed fraud (FN): 21
+false alarms (FP): 43,268    correct normal (TN): 889,702
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     908,747 transactions        60 fraud      908,687 real customers
+verify       12,258 transactions        45 fraud       12,213 real customers
+deny         13,594 transactions     1,524 fraud       12,070 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9973   PR-AUC: 0.7553
+At threshold 0.5:  precision 0.032   recall 0.988   F1 0.063
+caught fraud (TP): 1,344    missed fraud (FN): 16
+false alarms (FP): 40,015    correct normal (TN): 735,964
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     753,336 transactions        43 fraud      753,293 real customers
+verify       11,114 transactions        27 fraud       11,087 real customers
+deny         12,889 transactions     1,290 fraud       11,599 real customers
+
+===== lightgbm on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9934   PR-AUC: 0.7635
+At threshold 0.5:  precision 0.928   recall 0.330   F1 0.487
+caught fraud (TP): 538    missed fraud (FN): 1,091
+false alarms (FP): 42    correct normal (TN): 932,928
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     934,293 transactions     1,337 fraud      932,956 real customers
+verify          160 transactions       152 fraud            8 real customers
+deny            146 transactions       140 fraud            6 real customers
+
+===== lightgbm on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9890   PR-AUC: 0.7362
+At threshold 0.5:  precision 0.944   recall 0.284   F1 0.436
+caught fraud (TP): 386    missed fraud (FN): 974
+false alarms (FP): 23    correct normal (TN): 775,956
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     777,138 transactions     1,168 fraud      775,970 real customers
+verify          140 transactions       132 fraud            8 real customers
+deny             61 transactions        60 fraud            1 real customers
+
+===== random_forest on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9980   PR-AUC: 0.4671
+At threshold 0.5:  precision 0.600   recall 0.017   F1 0.032
+caught fraud (TP): 27    missed fraud (FN): 1,602
+false alarms (FP): 18    correct normal (TN): 932,952
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     934,584 transactions     1,614 fraud      932,970 real customers
+verify           14 transactions        14 fraud            0 real customers
+deny              1 transactions         1 fraud            0 real customers
+
+===== random_forest on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9987   PR-AUC: 0.4271
+At threshold 0.5:  precision 0.000   recall 0.000   F1 0.000
+caught fraud (TP): 0    missed fraud (FN): 1,360
+false alarms (FP): 4    correct normal (TN): 775,975
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     777,339 transactions     1,360 fraud      775,979 real customers
+verify            0 transactions         0 fraud            0 real customers
+deny              0 transactions         0 fraud            0 real customers
+
+===== kmeans on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9168   PR-AUC: 0.0237
+At threshold 0.5:  precision 0.004   recall 0.996   F1 0.007
+caught fraud (TP): 1,623    missed fraud (FN): 6
+false alarms (FP): 451,143    correct normal (TN): 481,827
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     714,349 transactions       134 fraud      714,215 real customers
+verify      137,320 transactions       462 fraud      136,858 real customers
+deny         82,930 transactions     1,033 fraud       81,897 real customers
+
+===== kmeans on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9188   PR-AUC: 0.0247
+At threshold 0.5:  precision 0.004   recall 0.995   F1 0.007
+caught fraud (TP): 1,353    missed fraud (FN): 7
+false alarms (FP): 369,544    correct normal (TN): 406,435
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     597,353 transactions       114 fraud      597,239 real customers
+verify      111,775 transactions       389 fraud      111,386 real customers
+deny         68,211 transactions       857 fraud       67,354 real customers
+
+===== isolation_forest on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9659   PR-AUC: 0.0381
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.007
+caught fraud (TP): 1,629    missed fraud (FN): 0
+false alarms (FP): 452,420    correct normal (TN): 480,550
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     719,853 transactions        13 fraud      719,840 real customers
+verify      134,495 transactions        43 fraud      134,452 real customers
+deny         80,251 transactions     1,573 fraud       78,678 real customers
+most unusual   1% of transactions contain  27.4% of all fraud
+most unusual   5% of transactions contain  72.1% of all fraud
+most unusual  10% of transactions contain  97.8% of all fraud
+
+===== isolation_forest on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9705   PR-AUC: 0.0416
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.007
+caught fraud (TP): 1,360    missed fraud (FN): 0
+false alarms (FP): 372,472    correct normal (TN): 403,507
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     601,959 transactions         0 fraud      601,959 real customers
+verify      109,037 transactions         8 fraud      109,029 real customers
+deny         66,343 transactions     1,352 fraud       64,991 real customers
+most unusual   1% of transactions contain  29.4% of all fraud
+most unusual   5% of transactions contain  74.5% of all fraud
+most unusual  10% of transactions contain  99.9% of all fraud
+
+===== lof on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.6247   PR-AUC: 0.0228
+At threshold 0.5:  precision 0.002   recall 0.663   F1 0.004
+caught fraud (TP): 1,080    missed fraud (FN): 549
+false alarms (FP): 545,677    correct normal (TN): 387,293
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     638,744 transactions       780 fraud      637,964 real customers
+verify      166,998 transactions       152 fraud      166,846 real customers
+deny        128,857 transactions       697 fraud      128,160 real customers
+most unusual   1% of transactions contain  23.3% of all fraud
+most unusual   5% of transactions contain  34.9% of all fraud
+most unusual  10% of transactions contain  39.8% of all fraud
+
+===== lof on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.6264   PR-AUC: 0.0214
+At threshold 0.5:  precision 0.002   recall 0.651   F1 0.004
+caught fraud (TP): 886    missed fraud (FN): 474
+false alarms (FP): 445,995    correct normal (TN): 329,984
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     536,226 transactions       647 fraud      535,579 real customers
+verify      137,519 transactions       138 fraud      137,381 real customers
+deny        103,594 transactions       575 fraud      103,019 real customers
+most unusual   1% of transactions contain  24.4% of all fraud
+most unusual   5% of transactions contain  34.9% of all fraud
+most unusual  10% of transactions contain  39.9% of all fraud
+
+===== transformer on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9986   PR-AUC: 0.8243
+At threshold 0.5:  precision 0.610   recall 0.866   F1 0.716
+caught fraud (TP): 1,411    missed fraud (FN): 218
+false alarms (FP): 902    correct normal (TN): 932,068
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     932,921 transactions       339 fraud      932,582 real customers
+verify          409 transactions       189 fraud          220 real customers
+deny          1,269 transactions     1,101 fraud          168 real customers
+
+===== transformer on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9987   PR-AUC: 0.8366
+At threshold 0.5:  precision 0.591   recall 0.878   F1 0.707
+caught fraud (TP): 1,194    missed fraud (FN): 166
+false alarms (FP): 825    correct normal (TN): 775,154
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     775,938 transactions       281 fraud      775,657 real customers
+verify          384 transactions       193 fraud          191 real customers
+deny          1,017 transactions       886 fraud          131 real customers
+```
 
 
-## Conclusion
-ground truth of the dataset unbaised
-consider no 
+### Conclusion Final runs for all models
+## ensemble model
+```text
+weights (transformer / logistic / lightgbm)   val PR-AUC   real customers bothered
+   0.4 / 0.4 / 0.2            0.8579          660
+   0.5 / 0.3 / 0.2            0.8576          622
+   0.5 / 0.4 / 0.1            0.8572          615
+   0.4 / 0.5 / 0.1            0.8564          630
+   0.6 / 0.3 / 0.1            0.8548          605
+   0.3 / 0.5 / 0.2            0.8545          702
+   0.6 / 0.2 / 0.2            0.8544          626
+   0.4 / 0.3 / 0.3            0.8528          730
+   0.5 / 0.2 / 0.3            0.8518          679
+   0.3 / 0.6 / 0.1            0.8507          720
+   alone: transformer        0.8243          742
+   alone: lightgbm           0.7635        1,564
+   alone: logistic           0.7219        2,115
+Chosen weights (by pr_auc): {'transformer': 0.4, 'logistic': 0.4, 'lightgbm': 0.2}
+
+
+===== ensemble on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9993   PR-AUC: 0.8579
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.008
+  caught fraud (TP): 1,629    missed fraud (FN): 0
+  false alarms (FP): 402,016    correct normal (TN): 530,954
+Comparable across models:  real customers flagged to catch 85% of fraud: 660   fraud caught at >= 90% precision: 65.6%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     851,402 transactions         0 fraud      851,402 real customers
+  verify       53,734 transactions         2 fraud       53,732 real customers
+  deny         29,463 transactions     1,627 fraud       27,836 real customers
+
+===== ensemble on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9991   PR-AUC: 0.8662
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.008
+  caught fraud (TP): 1,360    missed fraud (FN): 0
+  false alarms (FP): 342,177    correct normal (TN): 433,802
+Comparable across models:  real customers flagged to catch 85% of fraud: 424   fraud caught at >= 90% precision: 68.2%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     707,039 transactions         0 fraud      707,039 real customers
+  verify       45,541 transactions         7 fraud       45,534 real customers
+  deny         24,759 transactions     1,353 fraud       23,406 real customers
+```
+## LightGbm Model
+```text
+Loading splits...
+train: 7,203,025 rows, 10,343 fraud
+Training and tuning...
+  {'num_leaves': 31, 'min_child_samples': 50, 'min_data_per_group': 20, 'cat_smooth': 1}  trees used:  553   validation PR-AUC = 0.7775
+Best: {'num_leaves': 31, 'min_child_samples': 50, 'min_data_per_group': 20, 'cat_smooth': 1}
+
+Top 10 features:
+mcc                       498458.196810
+online_x_amount           216628.022561
+amount_last_24h           119615.781391
+new_merchant_for_card     117278.865776
+seconds_since_last_txn     71310.515831
+merchant_state             70618.164930
+hour                       43510.846375
+amount                     36263.109038
+card_txn_count_so_far      33165.701554
+is_online                  26479.675841
+```
+## LOF Model
+```text
+Loading Splits
+fitting on 50,000 training rows, 41 numeric features
+Fitting (no labels) and tuning K...
+  K=20   validation PR-AUC = 0.0320
+  K=50   validation PR-AUC = 0.0099
+  K=100  validation PR-AUC = 0.0080
+  K=200  validation PR-AUC = 0.0036
+Best K = 20
+```
+## Logistic Regression
+```text
+Loading splits...
+train: 2,010,343 rows, 10,343 fraud (all of it)
+normal : fraud = 193 : 1   -> 'balanced' makes fraud count ~193x
+Training and tuning...
+  alpha=0.004    class_weight=balanced         validation PR-AUC = 0.6903
+Best alpha = 0.004, class_weight = balanced
+```
+## Random Forest 
+```text
+Loading splits...
+train: 1,510,343 rows, 10,343 fraud (all of it)
+Training and tuning...
+  {'min_samples_leaf': 5, 'max_features': 0.5, 'class_weight': None}  train PR-AUC = 0.9479   validation PR-AUC = 0.5303   (6.4 min)
+  {'min_samples_leaf': 20, 'max_features': 0.5, 'class_weight': None}  train PR-AUC = 0.8748   validation PR-AUC = 0.5952   (6.4 min)
+Best: {'min_samples_leaf': 20, 'max_features': 0.5, 'class_weight': None}
+
+Top 10 features:
+mcc                       0.360116
+amount_last_24h           0.103720
+online_x_amount           0.074630
+merchant_state            0.069347
+new_merchant_for_card     0.061217
+seconds_since_last_txn    0.055495
+hour                      0.029640
+amount_to_limit           0.027915
+new_mcc_for_card          0.027253
+card_txn_count_so_far     0.023406
+
+```
+## Isolation Forest
+```text
+Loading splits...
+fitting on 2,000,000 training rows, 41 numeric features
+Training (no labels) and tuning...
+  {'max_samples': 256}  validation PR-AUC = 0.0234
+  {'max_samples': 1024}  validation PR-AUC = 0.0319
+  {'max_samples': 4096}  validation PR-AUC = 0.0381
+Best: {'max_samples': 4096}
+```
+## Transformer
+```text
+===== transformer on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9986   PR-AUC: 0.8243
+At threshold 0.5:  precision 0.610   recall 0.866   F1 0.716
+caught fraud (TP): 1,411    missed fraud (FN): 218
+false alarms (FP): 902    correct normal (TN): 932,068
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     932,921 transactions       339 fraud      932,582 real customers
+verify          409 transactions       189 fraud          220 real customers
+deny          1,269 transactions     1,101 fraud          168 real customers
+
+===== transformer on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9987   PR-AUC: 0.8366
+At threshold 0.5:  precision 0.591   recall 0.878   F1 0.707
+caught fraud (TP): 1,194    missed fraud (FN): 166
+false alarms (FP): 825    correct normal (TN): 775,154
+Decision buckets (verify >= 0.75, deny >= 0.9):
+approve     775,938 transactions       281 fraud      775,657 real customers
+verify          384 transactions       193 fraud          191 real customers
+deny          1,017 transactions       886 fraud          131 real customers
+```
+## Clustering K-Means
+```text
+fitting on 500,000 training rows, 41 numeric features
+Clustering (no labels) and tuning K...
+  K=10   validation PR-AUC = 0.0076
+  K=20   validation PR-AUC = 0.0131
+  K=50   validation PR-AUC = 0.0237
+Best K = 50
+
+Riskiest clusters (overall fraud rate 0.143%):
+         transactions  fraud_rate      amount  is_online    hour  is_foreign  new_merchant_for_card  txns_last_24h
+cluster                                                                                                           
+16                350       0.066  951.560974      0.760  13.640       0.000                  0.694          1.183
+34               5956       0.025  185.167999      1.000  13.819       0.000                  0.276          1.062
+5                9328       0.014   81.011002      0.106  12.952       0.000                  1.000          0.907
+36               2986       0.012   48.662998      0.140  12.835       0.000                  0.073          4.304
+47               1582       0.011  265.238007      0.124  12.901       0.013                  0.733          0.905
+```
+### Evalute All models
+```text
+Loading val + test...
+
+===== logistic on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9980   PR-AUC: 0.6903
+At threshold 0.5:  precision 0.037   recall 0.999   F1 0.071
+  caught fraud (TP): 1,627    missed fraud (FN): 2
+  false alarms (FP): 42,279    correct normal (TN): 890,691
+Comparable across models:  real customers flagged to catch 85% of fraud: 2,470   fraud caught at >= 90% precision: 40.9%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     909,428 transactions        25 fraud      909,403 real customers
+  verify       11,978 transactions        41 fraud       11,937 real customers
+  deny         13,193 transactions     1,563 fraud       11,630 real customers
+
+===== logistic on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9983   PR-AUC: 0.7094
+At threshold 0.5:  precision 0.033   recall 0.999   F1 0.065
+  caught fraud (TP): 1,358    missed fraud (FN): 2
+  false alarms (FP): 39,226    correct normal (TN): 736,753
+Comparable across models:  real customers flagged to catch 85% of fraud: 1,545   fraud caught at >= 90% precision: 41.8%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     753,904 transactions        10 fraud      753,894 real customers
+  verify       10,759 transactions        35 fraud       10,724 real customers
+  deny         12,676 transactions     1,315 fraud       11,361 real customers
+
+===== lightgbm on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9953   PR-AUC: 0.7775
+At threshold 0.5:  precision 0.952   recall 0.332   F1 0.492
+  caught fraud (TP): 541    missed fraud (FN): 1,088
+  false alarms (FP): 27    correct normal (TN): 932,943
+Comparable across models:  real customers flagged to catch 85% of fraud: 1,529   fraud caught at >= 90% precision: 55.3%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     934,277 transactions     1,318 fraud      932,959 real customers
+  verify          149 transactions       143 fraud            6 real customers
+  deny            173 transactions       168 fraud            5 real customers
+
+===== lightgbm on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9893   PR-AUC: 0.7321
+At threshold 0.5:  precision 0.957   recall 0.232   F1 0.373
+  caught fraud (TP): 315    missed fraud (FN): 1,045
+  false alarms (FP): 14    correct normal (TN): 775,965
+Comparable across models:  real customers flagged to catch 85% of fraud: 2,337   fraud caught at >= 90% precision: 49.6%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     777,190 transactions     1,218 fraud      775,972 real customers
+  verify           85 transactions        80 fraud            5 real customers
+  deny             64 transactions        62 fraud            2 real customers
+
+===== random_forest on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9990   PR-AUC: 0.5952
+At threshold 0.5:  precision 0.636   recall 0.291   F1 0.399
+  caught fraud (TP): 474    missed fraud (FN): 1,155
+  false alarms (FP): 271    correct normal (TN): 932,699
+Comparable across models:  real customers flagged to catch 85% of fraud: 1,536   fraud caught at >= 90% precision: 1.2%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     934,476 transactions     1,528 fraud      932,948 real customers
+  verify          109 transactions        87 fraud           22 real customers
+  deny             14 transactions        14 fraud            0 real customers
+
+===== random_forest on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9990   PR-AUC: 0.4835
+At threshold 0.5:  precision 0.458   recall 0.129   F1 0.201
+  caught fraud (TP): 175    missed fraud (FN): 1,185
+  false alarms (FP): 207    correct normal (TN): 775,772
+Comparable across models:  real customers flagged to catch 85% of fraud: 1,404   fraud caught at >= 90% precision: 0.0%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     777,334 transactions     1,360 fraud      775,974 real customers
+  verify            5 transactions         0 fraud            5 real customers
+  deny              0 transactions         0 fraud            0 real customers
+
+===== kmeans on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9168   PR-AUC: 0.0237
+At threshold 0.5:  precision 0.004   recall 0.996   F1 0.007
+  caught fraud (TP): 1,623    missed fraud (FN): 6
+  false alarms (FP): 451,143    correct normal (TN): 481,827
+Comparable across models:  real customers flagged to catch 85% of fraud: 166,638   fraud caught at >= 90% precision: 0.0%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     714,349 transactions       134 fraud      714,215 real customers
+  verify      137,320 transactions       462 fraud      136,858 real customers
+  deny         82,930 transactions     1,033 fraud       81,897 real customers
+
+===== kmeans on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9188   PR-AUC: 0.0247
+At threshold 0.5:  precision 0.004   recall 0.995   F1 0.007
+  caught fraud (TP): 1,353    missed fraud (FN): 7
+  false alarms (FP): 369,544    correct normal (TN): 406,435
+Comparable across models:  real customers flagged to catch 85% of fraud: 139,019   fraud caught at >= 90% precision: 0.1%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     597,353 transactions       114 fraud      597,239 real customers
+  verify      111,775 transactions       389 fraud      111,386 real customers
+  deny         68,211 transactions       857 fraud       67,354 real customers
+
+===== isolation_forest on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9671   PR-AUC: 0.0381
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.007
+  caught fraud (TP): 1,629    missed fraud (FN): 0
+  false alarms (FP): 453,079    correct normal (TN): 479,891
+Comparable across models:  real customers flagged to catch 85% of fraud: 54,517   fraud caught at >= 90% precision: 0.0%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     719,968 transactions        12 fraud      719,956 real customers
+  verify      135,719 transactions        69 fraud      135,650 real customers
+  deny         78,912 transactions     1,548 fraud       77,364 real customers
+  most unusual   1% of transactions contain  27.9% of all fraud
+  most unusual   5% of transactions contain  77.4% of all fraud
+  most unusual  10% of transactions contain  97.9% of all fraud
+
+===== isolation_forest on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9706   PR-AUC: 0.0414
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.007
+  caught fraud (TP): 1,360    missed fraud (FN): 0
+  false alarms (FP): 371,833    correct normal (TN): 404,146
+Comparable across models:  real customers flagged to catch 85% of fraud: 44,881   fraud caught at >= 90% precision: 0.1%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     602,925 transactions         0 fraud      602,925 real customers
+  verify      109,257 transactions        33 fraud      109,224 real customers
+  deny         65,157 transactions     1,327 fraud       63,830 real customers
+  most unusual   1% of transactions contain  29.3% of all fraud
+  most unusual   5% of transactions contain  78.6% of all fraud
+  most unusual  10% of transactions contain  99.9% of all fraud
+
+===== lof on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.5949   PR-AUC: 0.0251
+At threshold 0.5:  precision 0.002   recall 0.595   F1 0.004
+  caught fraud (TP): 970    missed fraud (FN): 659
+  false alarms (FP): 504,454    correct normal (TN): 428,516
+Comparable across models:  real customers flagged to catch 85% of fraud: 848,795   fraud caught at >= 90% precision: 0.0%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     670,344 transactions       842 fraud      669,502 real customers
+  verify      152,574 transactions       133 fraud      152,441 real customers
+  deny        111,681 transactions       654 fraud      111,027 real customers
+  most unusual   1% of transactions contain  26.8% of all fraud
+  most unusual   5% of transactions contain  35.7% of all fraud
+  most unusual  10% of transactions contain  38.6% of all fraud
+
+===== lof on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.5854   PR-AUC: 0.0243
+At threshold 0.5:  precision 0.002   recall 0.575   F1 0.004
+  caught fraud (TP): 782    missed fraud (FN): 578
+  false alarms (FP): 411,704    correct normal (TN): 364,275
+Comparable across models:  real customers flagged to catch 85% of fraud: 711,078   fraud caught at >= 90% precision: 0.1%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     563,222 transactions       713 fraud      562,509 real customers
+  verify      124,570 transactions       105 fraud      124,465 real customers
+  deny         89,547 transactions       542 fraud       89,005 real customers
+  most unusual   1% of transactions contain  26.4% of all fraud
+  most unusual   5% of transactions contain  34.7% of all fraud
+  most unusual  10% of transactions contain  39.0% of all fraud
+
+===== transformer on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9986   PR-AUC: 0.8243
+At threshold 0.5:  precision 0.610   recall 0.866   F1 0.716
+  caught fraud (TP): 1,411    missed fraud (FN): 218
+  false alarms (FP): 902    correct normal (TN): 932,068
+Comparable across models:  real customers flagged to catch 85% of fraud: 742   fraud caught at >= 90% precision: 58.6%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     932,921 transactions       339 fraud      932,582 real customers
+  verify          409 transactions       189 fraud          220 real customers
+  deny          1,269 transactions     1,101 fraud          168 real customers
+
+===== transformer on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9987   PR-AUC: 0.8366
+At threshold 0.5:  precision 0.591   recall 0.878   F1 0.707
+  caught fraud (TP): 1,194    missed fraud (FN): 166
+  false alarms (FP): 825    correct normal (TN): 775,154
+Comparable across models:  real customers flagged to catch 85% of fraud: 555   fraud caught at >= 90% precision: 56.8%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     775,938 transactions       281 fraud      775,657 real customers
+  verify          384 transactions       193 fraud          191 real customers
+  deny          1,017 transactions       886 fraud          131 real customers
+
+===== ensemble (blend of saved predictions) =====
+weights (transformer / logistic / lightgbm)   val PR-AUC   real customers bothered
+   0.4 / 0.3 / 0.3            0.8632          621
+   0.4 / 0.4 / 0.2            0.8623          658
+   0.5 / 0.3 / 0.2            0.8621          587
+   0.5 / 0.2 / 0.3            0.8616          578
+   0.3 / 0.4 / 0.3            0.8608          684
+   0.4 / 0.2 / 0.4            0.8593          663
+   0.6 / 0.2 / 0.2            0.8587          579
+   0.3 / 0.3 / 0.4            0.8582          694
+   0.3 / 0.5 / 0.2            0.8575          720
+   0.6 / 0.1 / 0.3            0.8574          610
+   alone: transformer        0.8243          742
+   alone: lightgbm           0.7775        1,529
+   alone: logistic           0.6903        2,470
+Chosen weights (by pr_auc): {'transformer': 0.4, 'logistic': 0.3, 'lightgbm': 0.3}
+
+
+===== ensemble on val =====
+rows: 934,599   fraud cases: 1,629
+ROC-AUC: 0.9993   PR-AUC: 0.8632
+At threshold 0.5:  precision 0.004   recall 1.000   F1 0.009
+  caught fraud (TP): 1,629    missed fraud (FN): 0
+  false alarms (FP): 375,873    correct normal (TN): 557,097
+Comparable across models:  real customers flagged to catch 85% of fraud: 621   fraud caught at >= 90% precision: 66.9%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     851,509 transactions         0 fraud      851,509 real customers
+  verify       53,550 transactions         2 fraud       53,548 real customers
+  deny         29,540 transactions     1,627 fraud       27,913 real customers
+
+===== ensemble on test =====
+rows: 777,339   fraud cases: 1,360
+ROC-AUC: 0.9991   PR-AUC: 0.8598
+At threshold 0.5:  precision 0.005   recall 1.000   F1 0.009
+  caught fraud (TP): 1,360    missed fraud (FN): 0
+  false alarms (FP): 297,075    correct normal (TN): 478,904
+Comparable across models:  real customers flagged to catch 85% of fraud: 496   fraud caught at >= 90% precision: 67.6%
+Decision buckets (fixed verify >= 0.75, deny >= 0.9; NOT comparable across models, real thresholds come from decision.py):
+  approve     710,202 transactions         0 fraud      710,202 real customers
+  verify       43,235 transactions         6 fraud       43,229 real customers
+  deny         23,902 transactions     1,354 fraud       22,548 real customers
+
+Saved models\ensemble.joblib
+Next: python decision.py
+```
+### decision Py 
+```text
+Goals: deny >= 90% fraud | stop >= 85% of fraud
+
+===== VAL (thresholds chosen here) =====
+model               verify_at    deny_at  fraud stopped  fraud approved  real verified  real denied  deny = fraud
+ensemble               0.9895     0.9954         85.0%             244            500          121         90.0%
+transformer            0.5636     0.9436         85.0%             244            636          106         90.0%
+lightgbm              0.01597     0.1956         85.0%             244          1,429          100         90.0%
+random_forest           0.257     0.8652         85.0%             244          1,534            2         90.9%
+logistic               0.9896          1         85.0%             244          2,396           74         90.0%
+isolation_forest       0.9288       none         85.0%             244         54,517            0             -
+kmeans                 0.8058       none         85.0%             244        166,641            0             -
+lof                    0.1092       none         85.0%             244        848,798            0             -
+
+===== TEST (same thresholds, honest check) =====
+model               verify_at    deny_at  fraud stopped  fraud approved  real verified  real denied  deny = fraud
+ensemble               0.9895     0.9954         83.5%             224            353           76         91.9%
+transformer            0.5636     0.9436         86.6%             182            596           75         90.8%
+lightgbm              0.01597     0.1956         78.1%             298            859           48         92.6%
+random_forest           0.257     0.8652         80.9%             260          1,215            0             -
+logistic               0.9896          1         89.6%             141          2,028           91         87.5%
+isolation_forest       0.9288       none         85.1%             203         45,051            0             -
+kmeans                 0.8058       none         84.5%             211        135,962            0             -
+lof                    0.1092       none         83.2%             228        701,771            0             -
+
+===== PLAIN ENGLISH (test year 2019) =====
+Accuracy = % of all transactions handled correctly. Approving EVERYTHING already scores 99.83%,
+so compare models on the other columns.
+
+model               accuracy  fraud caught  alerts that are fraud   real customers bothered
+ensemble              99.92%           84%                    73%                1 in 1,809
+transformer           99.89%           87%                    64%                1 in 1,156
+lightgbm              99.84%           78%                    54%                  1 in 856
+random_forest         99.81%           81%                    48%                  1 in 639
+logistic              99.71%           90%                    37%                  1 in 366
+isolation_forest      94.18%           85%                     3%                   1 in 17
+kmeans                82.48%           84%                     1%                    1 in 6
+lof                    9.69%           83%                     0%                    1 in 1
+
+Fewest real customers bothered on validation: ensemble (621 bothered while stopping 85.0% of fraud)
+```
