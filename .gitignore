@@ -226,7 +226,8 @@ NoteBook
 Data
 .idea
 predictions/
-models/
 graphify-out
-models
 predictions
+ML
+frontend
+backend

@@ -9,8 +9,7 @@ A "tabular Transformer" (FT-Transformer style):
     4. the [CLS] token goes to a small classifier layer -> fraud probability
 
 Same structure as the other model files:
-    load_split() -> prepare features -> train (tune on val) -> save
-(scoring is separate: python evaluate_models.py transformer)
+    load_split() -> prepare features -> train (tune on val) -> evaluate() -> save
 
 
 """
@@ -27,6 +26,7 @@ import torch.nn as nn
 from sklearn.metrics import average_precision_score
 from sklearn.preprocessing import QuantileTransformer
 
+from Prepare_data.evaluate import evaluate
 from Prepare_data.prepare_data import load_split
 
 MODEL_NAME = "transformer"
@@ -41,17 +41,11 @@ SEED = 42
 NORMAL_ROWS = 500_000
 
 # ---------------------------------------------------------------------------
-# Settings to try (each dict = one full training run). Best on validation wins.
-# Any key in BASE_PARAMS can be overridden in a grid row.
+# Settings (one training run). These won an earlier grid search against
+# dropout 0.2 / d_model 64 / pos_weight 5. Running the whole grid trained 4
+# models back to back and ran out of RAM, so only the winner is kept.
 # ---------------------------------------------------------------------------
-PARAM_GRID = [
-    {},                                   # control = BASE_PARAMS as they are
-    {"dropout": 0.2},
-    {"d_model": 64, "n_heads": 8},
-    {"pos_weight": 5.0},
-]
-
-BASE_PARAMS = {
+PARAMS = {
     # model size
     "d_model": 32,          # size of each token's vector
     "n_layers": 2,          # encoder layers stacked
@@ -162,7 +156,7 @@ class TabularTransformer(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Step 3: Train + tune on validation
+# Step 3: Train (early stopping on validation)
 # ---------------------------------------------------------------------------
 @torch.no_grad()
 def predict_proba(model, x_num, x_cat, device, batch_size=8192):
@@ -223,19 +217,6 @@ def train_one(params, data, cardinalities, device):
     return model, best_score, best_epoch
 
 
-def train_and_tune(data, cardinalities, device):
-    best = None
-    for grid_row in PARAM_GRID:
-        params = {**BASE_PARAMS, **grid_row}
-        print(f"  settings: {grid_row or 'BASE_PARAMS'}")
-        model, score, epoch = train_one(params, data, cardinalities, device)
-        print(f"  -> best epoch {epoch}, validation PR-AUC = {score:.4f}\n")
-        if best is None or score > best[1]:
-            best = (model, score, params)
-    print(f"Best: {best[2]}")
-    return best[0], best[2]
-
-
 # ---------------------------------------------------------------------------
 # Step 4 + 5: Score and save
 # ---------------------------------------------------------------------------
@@ -257,10 +238,12 @@ def main():
 
     print("Training and tuning...")
     data = (x_num_tr, x_cat_tr, y_tr, x_num_val, x_cat_val, y_val)
-    model, params = train_and_tune(data, prep.cardinalities, device)
+    model, score, epoch = train_one(PARAMS, data, prep.cardinalities, device)
+    print(f"  -> best epoch {epoch}, validation PR-AUC = {score:.4f}")
+    del data, x_num_tr, x_cat_tr, y_tr, x_num_val, x_cat_val   # free RAM before scoring val + test
 
     MODEL_DIR.mkdir(exist_ok=True)
-    torch.save({"state_dict": model.state_dict(), "params": params,
+    torch.save({"state_dict": model.state_dict(), "params": PARAMS,
                 "n_numeric": len(prep.numeric_cols), "cardinalities": prep.cardinalities},
                MODEL_DIR / f"{MODEL_NAME}.pt")
     # Save the preprocessing pieces as a plain dict (so simulate.py can load them
@@ -268,7 +251,12 @@ def main():
     joblib.dump({"quantile": prep.quantile, "numeric_cols": prep.numeric_cols,
                  "categorical_cols": prep.categorical_cols}, MODEL_DIR / f"{MODEL_NAME}_preprocessor.joblib")
     print(f"\nSaved model to {MODEL_DIR / MODEL_NAME}.pt (+ _preprocessor.joblib)")
-    print(f"Score it with: python evaluate_models.py {MODEL_NAME}")
+
+    # Score val + test here (evaluate_models.py no longer handles the transformer)
+    for split in ["val", "test"]:
+        X, y, meta = load_split(split)
+        x_num, x_cat = prep.transform(X)
+        evaluate(MODEL_NAME, split, y, predict_proba(model, x_num, x_cat, device), meta)
 
 
 if __name__ == "__main__":
