@@ -228,6 +228,18 @@ Data
 predictions/
 graphify-out
 predictions
-ML
-frontend
-backend
+# Local datasets
+/data/
+/Data/
+
+# Independent Transformer experiments
+/ML/evaluate_financial.py
+/ML/evaluate_transformer.py
+/ML/prepare_transformer_data.py
+/results/transformer_*.json
+/results/transformer_*.parquet
+
+# Local experimental model artifacts
+/models/isolation_forest.joblib
+/models/isolation_forest_aligned.joblib
+
