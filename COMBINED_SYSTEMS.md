@@ -42,8 +42,8 @@ test transaction by id (the simulation does this automatically; the Manual tab h
 
 ## Changes on this branch
 
-- `backend/advanced.py`: loads Saul's 7 models and runs them live. Verified to match the
-  saved test predictions exactly (`tests/test_combined.py`).
+- `backend/advanced.py`: runs the advanced models and ensemble
+  live using historical transaction features.
 - `backend/main.py`: new endpoints `/predict-combined`, `/predict-by-id`, `/predict-advanced`,
   `/random-test-id`, `/models-status`. Existing endpoints are unchanged.
 - `frontend/app.py`: system selector, both systems in the simulation, live and historical
@@ -56,3 +56,28 @@ test transaction by id (the simulation does this automatically; the Manual tab h
 
 The `.joblib` / `.pt` files in the repo root are older copies of Saul's models and are not
 used by anything; the live ones are in `src/models/`.
+
+## Final Integration Testing
+
+The combined application was tested on Windows using Python 3.13.
+
+- Automated tests: 70 passed, 0 failed, 1 skipped.
+- Dependency check: no broken requirements.
+- Live transaction simulation: operational.
+- Historical performance dashboard: operational.
+- Real transaction screening: operational.
+- Transformer live inference: operational.
+
+## Known Limitations
+
+- Some saved models were trained using scikit-learn 1.9.1
+  and are loaded using version 1.10.0, producing compatibility
+  warnings.
+- The locally reconstructed dataset does not reproduce the
+  original Transformer predictions exactly.
+- A comparison of 5,000 transactions produced 99.88%
+  decision agreement, with six different decisions.
+- Historical performance metrics represent saved evaluation
+  results rather than newly calculated live results.
+- This application is an academic prototype and is not
+  intended for production financial decision-making.
