@@ -243,3 +243,11 @@ predictions
 /models/isolation_forest.joblib
 /models/isolation_forest_aligned.joblib
 
+# Unified generated prediction datasets
+/results/unified_test_predictions.parquet
+/results/unified_val_predictions.parquet
+
+# Python temporary files
+__pycache__/
+*.pyc
+.pytest_cache/

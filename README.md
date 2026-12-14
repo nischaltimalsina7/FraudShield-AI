@@ -1,74 +1,155 @@
+
 # FraudShield AI
 
-Intelligent Payment Card Fraud Detection and Transaction Decision System
+Intelligent Payment Card Fraud Detection and Transaction Decision System.
 
-## Project Overview
+## Overview
 
-FraudShield AI is a machine learning application that detects potentially fraudulent payment card transactions and provides three transaction decisions:
+FraudShield AI combines six machine learning and deep learning models into a unified fraud detection system. It evaluates payment card transactions and assigns one of three decisions:
 
-- **APPROVE:** Transaction is considered low risk.
-- **VERIFY:** Transaction requires additional verification.
-- **DENY:** Transaction is considered high risk.
+- APPROVE: Low-risk transaction.
+- VERIFY: Suspicious transaction requiring verification.
+- DENY: High-risk transaction.
 
-The application combines supervised learning, unsupervised learning, and deep learning to compare two fraud detection systems.
+The system includes a FastAPI backend, a Streamlit dashboard, individual model evaluations, and a unified decision mechanism.
 
-## Detection Systems
+## Machine Learning Models
 
-### Hybrid System
+| Model | Category |
+|---|---|
+| Logistic Regression | Supervised Learning |
+| LightGBM | Supervised Learning |
+| Random Forest | Supervised Learning |
+| Isolation Forest | Unsupervised Learning |
+| MiniBatch K-Means | Unsupervised Learning |
+| Tabular Transformer | Deep Learning |
 
-- Logistic Regression
-- LightGBM
-- Isolation Forest
-- MiniBatch K-Means
-- Majority voting (3 out of 4 models)
+## System Architecture
 
-### Ensemble System
-
-- Transformer
-- Logistic Regression
-- LightGBM
-- Weighted log-odds combination
-
-Random Forest, Isolation Forest, and K-Means are also available for individual model comparison.
-
-## Application Features
-
-- Live historical transaction simulation
-- Side-by-side fraud detection systems
-- Individual model predictions
-- Historical model performance dashboard
-- Manual transaction screening
-- Real transaction screening by ID
-- Transaction decision explanations
-- FastAPI backend
-- Streamlit frontend
-
-## Historical Performance
-
-Both systems were evaluated using 777,339 historical test transactions containing 1,360 fraudulent transactions.
-
-| Metric | Hybrid | Ensemble |
-|---|---:|---:|
-| Accuracy | 99.89% | 99.92% |
-| Precision | 66.75% | 72.59% |
-| Recall | 77.35% | 83.53% |
-| F1 Score | 71.66% | 77.68% |
-| Fraud Detected | 1,052 | 1,136 |
-| False Positives | 524 | 429 |
-
-These metrics represent saved historical evaluation results.
+```mermaid
+flowchart TD
+    A[Transaction] --> B[Data Preprocessing]
+    B --> C[Logistic Regression]
+    B --> D[LightGBM]
+    B --> E[Random Forest]
+    B --> F[Isolation Forest]
+    B --> G[MiniBatch K-Means]
+    B --> H[Transformer]
+    C --> I[Unified Decision System]
+    D --> I
+    E --> I
+    F --> I
+    G --> I
+    H --> I
+    I --> J[APPROVE]
+    I --> K[VERIFY]
+    I --> L[DENY]
+```
 
 ## Dataset
 
-The project uses the Transactions Fraud Datasets available on Kaggle:
+The project uses the Transactions Fraud Datasets from Kaggle.
 
 https://www.kaggle.com/datasets/computingvictor/transactions-fraud-datasets
 
-The cleaned dataset contains 8,914,963 transactions and 13,332 fraud cases.
+| Dataset | Transactions | Fraudulent |
+|---|---:|---:|
+| Training | 7,203,025 | 10,343 |
+| Validation | 934,599 | 1,629 |
+| Testing | 777,339 | 1,360 |
+| Total | 8,914,963 | 13,332 |
 
-- Training: 2010–2017
-- Validation: 2018
-- Testing: 2019
+## Unified Decision System
+
+The system combines equal-weight model voting and normalized model risk scores.
+
+Each model evaluates the transaction independently. The unified system combines their outputs into a final risk score.
+
+| Risk Score | Decision |
+|---|---|
+| Below 0.492542 | APPROVE |
+| 0.492542 to below 0.697439 | VERIFY |
+| 0.697439 or above | DENY |
+
+The thresholds shown are rounded. The application uses the full-precision thresholds stored in the evaluation configuration.
+
+## Model Evaluation
+
+Results on 777,339 test transactions:
+
+| Model | Precision | Recall | F1 Score |
+|---|---:|---:|---:|
+| Logistic Regression | 36.51% | 89.63% | 51.88% |
+| LightGBM | 53.94% | 78.09% | 63.80% |
+| Random Forest | 47.52% | 80.88% | 59.86% |
+| Isolation Forest | 1.28% | 2.35% | 1.66% |
+| MiniBatch K-Means | 1.71% | 46.40% | 3.30% |
+| Transformer | 63.71% | 86.62% | 73.42% |
+| Unified System | 73.53% | 81.69% | 77.39% |
+
+### Unified System Performance
+
+| Metric | Result |
+|---|---:|
+| Accuracy | 99.92% |
+| Precision | 73.53% |
+| Recall | 81.69% |
+| F1 Score | 77.39% |
+| Denial Precision | 92.39% |
+| True Positives | 1,111 |
+| True Negatives | 775,579 |
+| False Positives | 400 |
+| False Negatives | 249 |
+
+### Transaction Decisions
+
+| Decision | Total | Fraudulent | Legitimate |
+|---|---:|---:|---:|
+| APPROVE | 775,828 | 249 | 775,579 |
+| VERIFY | 1,064 | 698 | 366 |
+| DENY | 447 | 413 | 34 |
+
+The unified system achieved higher precision and F1 score than any individual model in this evaluation.
+
+## Technologies
+
+- Python
+- Pandas and NumPy
+- Scikit-learn
+- LightGBM
+- PyTorch
+- FastAPI
+- Streamlit
+- Joblib
+- Pytest
+
+## Main Project Files
+
+```text
+FraudShield-AI/
+├── backend/
+│   ├── advanced.py
+│   ├── main.py
+│   └── unified.py
+├── frontend/
+│   └── app.py
+├── ML/
+│   ├── collect_unified_predictions.py
+│   ├── evaluate_unified.py
+│   ├── supervised/
+│   └── unsupervised/
+├── models/
+├── src/
+│   ├── Prepare_data/
+│   ├── models/
+│   └── results/
+├── results/
+│   └── unified_evaluation.json
+├── tests/
+│   └── test_unified.py
+├── requirements.txt
+└── README.md
+```
 
 ## Installation
 
@@ -79,38 +160,23 @@ git clone https://github.com/nischaltimalsina7/FraudShield-AI.git
 cd FraudShield-AI
 ```
 
-Create a virtual environment:
+Create and activate a virtual environment on Windows:
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 ```
 
-Install dependencies:
+### Data Preparation
 
-```bash
-python -m pip install -r requirements.txt
-```
+Download the dataset from Kaggle and prepare it using the scripts in `src/Prepare_data/`.
 
-## Dataset Preparation
+The application requires the prepared dataset splits, including `data/splits/test.parquet` and `data/splits/features.json`.
 
-Download and extract the required dataset files into the `data` directory:
+Large dataset and prediction files are excluded from Git.
 
-- transactions_data.csv
-- cards_data.csv
-- users_data.csv
-- train_fraud_labels.json
-
-Generate the cleaned dataset and chronological splits:
-
-```bash
-python src/Prepare_data/clean_data.py
-python src/Prepare_data/prepare_data.py
-```
-
-The dataset files are not included in the GitHub repository.
-
-## Running the Application
+## Run the Application
 
 Start the backend:
 
@@ -118,15 +184,38 @@ Start the backend:
 python -m uvicorn backend.main:app --port 8000
 ```
 
-In a separate terminal with the virtual environment activated, start the frontend:
+In a second terminal, start the frontend:
 
 ```bash
 python -m streamlit run frontend/app.py
 ```
 
-Application: http://localhost:8501
+Open:
 
-API documentation: http://localhost:8000/docs
+- Dashboard: http://localhost:8501
+- API documentation: http://localhost:8000/docs
+
+## API Endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | / | Application information |
+| GET | /health | Health check |
+| GET | /random-test-id | Select a test transaction |
+| POST | /predict-unified/{transaction_id} | Evaluate a transaction |
+
+## Reproduce Evaluation
+
+With the prepared datasets and trained models available:
+
+```bash
+python -m ML.collect_unified_predictions
+python -m ML.evaluate_unified
+```
+
+Evaluation results are saved in:
+
+`results/unified_evaluation.json`
 
 ## Testing
 
@@ -134,28 +223,19 @@ API documentation: http://localhost:8000/docs
 python -m pytest tests/ -v
 ```
 
-Latest local integration results:
+Current test results: 9 passed.
 
-- 70 passed
-- 0 failed
-- 1 skipped
+## Limitations
 
-## Known Limitations
-
-- Some trained models produce scikit-learn version compatibility warnings.
-- Exact reproduction of saved Transformer predictions remains unresolved on the locally reconstructed dataset.
-- The Transformer achieved 99.88% decision agreement with saved predictions across 5,000 sampled transactions.
-- Manual input screening uses unsupervised models because complete customer and transaction history is unavailable.
-- Historical simulation does not represent a live banking environment.
-
-See `COMBINED_SYSTEMS.md` and `src/README.md` for additional technical documentation.
+- The dataset is highly imbalanced.
+- Test recall is below the target of 85%.
+- The unified risk score is not a calibrated fraud probability.
+- Unsupervised models have limited individual detection performance.
+- Some saved model components generate scikit-learn version compatibility warnings.
+- The application simulates fraud detection using historical transactions and is not intended for production banking.
 
 ## Academic Project
 
+CSC 434 - Artificial Intelligence
+
 SUNY Brockport
-
-CSC 434 – Artificial Intelligence
-
-Fall 2026
-
-FraudShield AI is an academic prototype developed for educational and research purposes. It is not intended for production financial decision-making.
